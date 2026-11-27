@@ -1,10 +1,15 @@
 # Cliente WebSocket mínimo para MicroPython (RFC 6455).
 # Solo implementa lo que usa el proyecto: texto, ping y cierre.
 # El cliente debe enmascarar lo que envía; el servidor no enmascara.
+#
+# El tiempo de espera se fija en el socket de abajo, antes de envolverlo en TLS:
+# el SSLSocket de MicroPython no tiene settimeout(). Tras el handshake queda sin
+# bloqueo, así el bucle principal nunca se queda esperando.
 import gc
 import json
 import socket
 import struct
+import time
 
 try:
     import ssl
@@ -15,6 +20,8 @@ try:
 except ImportError:
     from uos import urandom
 import ubinascii
+
+LIMITE_TRAMA_MS = 3000
 
 
 def _partir(url):
@@ -31,11 +38,10 @@ class WebSocket:
         gc.collect()  # el handshake TLS necesita memoria contigua
         self.segura, host, puerto, ruta = _partir(url)
         direccion = socket.getaddrinfo(host, puerto, 0, socket.SOCK_STREAM)[0][-1]
-        self.sock = socket.socket()
-        self.sock.settimeout(espera_s)
-        self.sock.connect(direccion)
-        if self.segura:
-            self.sock = ssl.wrap_socket(self.sock, server_hostname=host)
+        self.raw = socket.socket()
+        self.raw.settimeout(espera_s)
+        self.raw.connect(direccion)
+        self.sock = ssl.wrap_socket(self.raw, server_hostname=host) if self.segura else self.raw
 
         clave = ubinascii.b2a_base64(urandom(16)).strip().decode()
         lineas = [
@@ -55,6 +61,8 @@ class WebSocket:
             self.cerrar()
             raise OSError("el servidor rechazó el WebSocket: %s" % respuesta[:60])
 
+        self.raw.settimeout(0)  # sin bloqueo: read() devuelve None si no hay nada
+
     def _leer_cabeceras(self):
         datos = b""
         while b"\r\n\r\n" not in datos:
@@ -66,15 +74,39 @@ class WebSocket:
                 raise OSError("cabeceras demasiado largas")
         return datos
 
-    def _leer(self, n, espera_s):
-        self.sock.settimeout(espera_s)
+    def _leer(self, n):
+        """Lee n bytes de una trama ya empezada, esperando a que lleguen."""
         datos = b""
+        fin = time.ticks_add(time.ticks_ms(), LIMITE_TRAMA_MS)
         while len(datos) < n:
-            trozo = self.sock.read(n - len(datos))
-            if not trozo:
+            try:
+                trozo = self.sock.read(n - len(datos))
+            except OSError:
+                trozo = None
+            if trozo:
+                datos += trozo
+            elif trozo == b"":
                 raise OSError("conexión cerrada")
-            datos += trozo
+            elif time.ticks_diff(fin, time.ticks_ms()) <= 0:
+                raise OSError("trama incompleta")
+            else:
+                time.sleep_ms(5)
         return datos
+
+    def _escribir(self, datos):
+        enviados = 0
+        fin = time.ticks_add(time.ticks_ms(), LIMITE_TRAMA_MS)
+        while enviados < len(datos):
+            try:
+                n = self.sock.write(datos[enviados:])
+            except OSError:
+                n = None
+            if n:
+                enviados += n
+            elif time.ticks_diff(fin, time.ticks_ms()) <= 0:
+                raise OSError("no se pudo enviar la trama")
+            else:
+                time.sleep_ms(5)
 
     def _trama(self, carga, opcode=0x1):
         n = len(carga)
@@ -93,29 +125,29 @@ class WebSocket:
 
     def enviar(self, objeto):
         """Manda un diccionario como JSON."""
-        self.sock.settimeout(5)
-        self.sock.write(self._trama(json.dumps(objeto).encode()))
+        self._escribir(self._trama(json.dumps(objeto).encode()))
 
-    def recibir(self, espera_s=0.05):
+    def recibir(self):
         """Devuelve el próximo mensaje como diccionario, o None si no hay nada."""
-        self.sock.settimeout(espera_s)
         try:
             primero = self.sock.read(1)
         except OSError:
+            return None
+        if primero is None:
             return None
         if not primero:
             raise OSError("conexión cerrada")
 
         opcode = primero[0] & 0x0F
-        largo = self._leer(1, 5)[0] & 0x7F  # el servidor nunca enmascara
+        largo = self._leer(1)[0] & 0x7F  # el servidor nunca enmascara
         if largo == 126:
-            largo = struct.unpack(">H", self._leer(2, 5))[0]
+            largo = struct.unpack(">H", self._leer(2))[0]
         elif largo == 127:
             raise OSError("mensaje demasiado largo")
-        carga = self._leer(largo, 5) if largo else b""
+        carga = self._leer(largo) if largo else b""
 
         if opcode == 0x9:                      # ping: se contesta pong
-            self.sock.write(self._trama(carga, 0xA))
+            self._escribir(self._trama(carga, 0xA))
             return None
         if opcode == 0x8:                      # cierre
             raise OSError("el servidor cerró la conexión")
@@ -128,7 +160,7 @@ class WebSocket:
 
     def cerrar(self):
         try:
-            self.sock.write(self._trama(b"", 0x8))
+            self._escribir(self._trama(b"", 0x8))
         except Exception:
             pass
         try:
