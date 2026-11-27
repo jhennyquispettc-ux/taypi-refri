@@ -36,7 +36,7 @@ INTERVALO_LECTURA_MS = 1000     # lectura enviada al backend
 INTERVALO_DHT_MS = 5000         # el DHT22 necesita >= 2 s entre lecturas
 SEGUNDOS_CORTE = 120            # puerta abierta: a los 2 min se envía el corte
 DEBOUNCE_PUERTA_MS = 80
-TIMEOUT_ESTABILIZAR_MS = 10000
+TIMEOUT_ESTABILIZAR_MS = 4000   # tope para que la balanza dé 3 conteos iguales
 HTTP_TIMEOUT_S = 5
 
 # --- Cerradura (relé + solenoide de 12 V) -----------------------------
