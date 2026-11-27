@@ -1,6 +1,11 @@
-// Canal WebSocket del nodo: una sola conexión abierta en lugar de un POST por
-// segundo. Evita el handshake TLS de cada envío y permite avisarle al nodo
-// apenas cambia el turno, sin esperar a su próxima lectura.
+// Canales WebSocket del sistema.
+//
+// /ws/dispositivo  el nodo. Una sola conexión abierta en lugar de un POST por
+//                  segundo: evita el handshake TLS de cada envío y permite
+//                  avisarle del turno sin esperar a su próxima lectura.
+// /ws/web          los navegadores. No lleva datos, solo avisa "algo cambió"
+//                  para que la web consulte en el acto. Los datos siguen
+//                  viajando por /api/estado, que ya pide el token.
 import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
@@ -10,7 +15,9 @@ import {
 
 const eventos = { apertura: registrarApertura, corte: registrarCorte, cierre: registrarCierre };
 
-let nodo = null; // hay un solo refrigerador
+let nodo = null;        // hay un solo refrigerador
+const webs = new Set(); // navegadores abiertos
+let firma = null;       // último estado avisado, para no repetir avisos
 
 function autorizado(req, clave) {
   const recibida = Buffer.from(String(req.headers['x-device-key'] ?? ''));
@@ -22,69 +29,103 @@ function enviar(socket, mensaje) {
   if (socket?.readyState === 1) socket.send(JSON.stringify(mensaje));
 }
 
+// Despierta a las webs abiertas: vuelven a pedir /api/estado enseguida.
+function avisarWeb() {
+  for (const web of webs) enviar(web, { t: 'cambio' });
+}
+
+// Solo avisa si el estado del turno cambió de verdad (la lectura llega cada 1 s).
+function avisarWebSiCambio(estado) {
+  const nueva = `${estado.estado}|${estado.turno}|${estado.sin_usuario}`;
+  if (nueva === firma) return;
+  firma = nueva;
+  avisarWeb();
+}
+
 const botellasValidas = (valor) => Number.isInteger(valor) && valor >= 0 && valor <= 100;
 const numeroOpcional = (valor) => (valor === null || valor === undefined ? null : Number(valor));
 
-export function montarWebSocket(servidor, config) {
-  const wss = new WebSocketServer({ server: servidor, path: '/ws/dispositivo' });
+function atenderNodo(socket) {
+  nodo = socket;
+  console.log('Nodo conectado por WebSocket');
 
-  wss.on('connection', (socket, req) => {
+  socket.on('message', async (datos) => {
+    let m;
+    try {
+      m = JSON.parse(datos);
+    } catch {
+      return;
+    }
+    try {
+      if (m.t === 'lectura') {
+        if (m.botellas !== null && !botellasValidas(m.botellas)) return;
+        const estado = await registrarLectura({
+          botellas: m.botellas ?? null,
+          temperatura: numeroOpcional(m.temperatura),
+          humedad: numeroOpcional(m.humedad),
+          puerta_abierta: Boolean(m.puerta),
+        });
+        enviar(socket, { t: 'estado', ...estado });
+        avisarWebSiCambio(estado);
+      } else if (eventos[m.t]) {
+        if (!botellasValidas(m.botellas)) return;
+        const r = await eventos[m.t](m.botellas);
+        enviar(socket, { t: 'ack', de: m.t, ...r });
+        avisarWeb(); // cambió la cuenta de botellas
+      }
+    } catch (e) {
+      console.error('WebSocket del nodo:', e.message);
+    }
+  });
+
+  socket.on('close', () => {
+    if (nodo === socket) nodo = null;
+    console.log('Nodo desconectado');
+    avisarWeb();
+  });
+  socket.on('error', () => {});
+}
+
+export function montarWebSocket(servidor, config) {
+  // noServer: el enrutado por ruta lo hacemos aquí, con un solo listener
+  const wssNodo = new WebSocketServer({ noServer: true });
+  const wssWeb = new WebSocketServer({ noServer: true });
+
+  wssNodo.on('connection', (socket, req) => {
     if (!autorizado(req, config.deviceKey)) {
       socket.close(4001, 'Dispositivo no autorizado');
       return;
     }
-    nodo = socket;
-    console.log('Nodo conectado por WebSocket');
-
-    socket.on('message', async (datos) => {
-      let m;
-      try {
-        m = JSON.parse(datos);
-      } catch {
-        return;
-      }
-      try {
-        if (m.t === 'lectura') {
-          if (m.botellas !== null && !botellasValidas(m.botellas)) return;
-          const estado = await registrarLectura({
-            botellas: m.botellas ?? null,
-            temperatura: numeroOpcional(m.temperatura),
-            humedad: numeroOpcional(m.humedad),
-            puerta_abierta: Boolean(m.puerta),
-          });
-          enviar(socket, { t: 'estado', ...estado });
-        } else if (eventos[m.t]) {
-          if (!botellasValidas(m.botellas)) return;
-          const r = await eventos[m.t](m.botellas);
-          enviar(socket, { t: 'ack', de: m.t, ...r });
-        }
-      } catch (e) {
-        console.error('WebSocket del nodo:', e.message);
-      }
-    });
-
-    socket.on('close', () => {
-      if (nodo === socket) nodo = null;
-      console.log('Nodo desconectado');
-    });
-    socket.on('error', () => {});
+    atenderNodo(socket);
   });
 
-  return wss;
+  wssWeb.on('connection', (socket) => {
+    webs.add(socket);
+    socket.on('close', () => webs.delete(socket));
+    socket.on('error', () => webs.delete(socket));
+  });
+
+  servidor.on('upgrade', (req, socket, head) => {
+    const ruta = (req.url ?? '').split('?')[0];
+    const destino = ruta === '/ws/dispositivo' ? wssNodo : ruta === '/ws/web' ? wssWeb : null;
+    if (!destino) return socket.destroy();
+    destino.handleUpgrade(req, socket, head, (ws) => destino.emit('connection', ws, req));
+  });
 }
 
-// La web acaba de asignar un turno: se le avisa al nodo en el acto para que
-// suelte la cerradura, sin esperar a su próxima lectura.
+// La web acaba de asignar un turno: se avisa al nodo para que suelte la
+// cerradura, y a las demás pantallas para que se actualicen.
 export async function avisarEstado() {
-  if (!nodo) return;
   await expirarTurnos();
   const t = await turnoActivo();
-  enviar(nodo, {
-    t: 'estado',
+  const estado = {
     turno: Boolean(t?.usuario_id),
     estado: t?.estado ?? 'libre',
     sin_usuario: Boolean(t && !t.usuario_id),
-  });
+  };
+  if (nodo) enviar(nodo, { t: 'estado', ...estado });
+  firma = `${estado.estado}|${estado.turno}|${estado.sin_usuario}`;
+  avisarWeb();
 }
 
 export function nodoConectado() {

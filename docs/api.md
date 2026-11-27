@@ -277,6 +277,19 @@ su `ack`, igual que antes se reintentaban hasta recibir un 200.
 
 ---
 
+## Web: avisos en vivo
+
+`ws://<api>/ws/web`. **No lleva datos ni credenciales.** El backend manda
+`{ "t": "cambio" }` cuando llega un evento del nodo o cuando cambia el estado
+del turno, y la web vuelve a pedir `/api/estado` en ese momento en lugar de
+esperar su siguiente consulta.
+
+No se avisa en cada lectura: solo cuando el estado del turno cambia de verdad.
+El polling cada 2 s se conserva como respaldo, así que si el canal se cae la web
+sigue funcionando igual, solo que más lenta.
+
+---
+
 ## Dispositivo (ESP32): respaldo por HTTP
 
 Estas rutas se conservan por si el WebSocket falla. Para usarlas se sube

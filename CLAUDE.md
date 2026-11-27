@@ -34,7 +34,8 @@ Producto mínimo de un proyecto académico de IoT. En el README están la puesta
 - Se eligió WebSocket sobre HTTP porque `urequests` abría un handshake TLS en cada envío, y sobre MQTT porque no hace falta broker y los mensajes entrantes mantienen despierto el plan gratuito de Render.
 - El backend **avisa al nodo** en cuanto se asigna un turno, sin esperar a su siguiente lectura. Medido: 61 ms. Eso es lo que dispara la cerradura.
 - Las rutas HTTP `/api/dispositivo/*` se conservan como respaldo (`firmware/main_http.py`).
-- La web consulta cada 2 s (polling, sin WebSockets).
+- La web consulta cada 2 s (polling) y además escucha `/ws/web`, un canal que **no lleva datos**: solo avisa "algo cambió" para que consulte en el acto. Los datos siguen yendo por `/api/estado`, que ya pide el token, así no hace falta mandar el JWT por el WebSocket. Si el canal se cae, el polling sigue solo.
+- El aviso a la web se manda cuando llega un evento del nodo o cuando cambia el estado del turno, no en cada lectura.
 - El admin tiene un dashboard (gráficas de botellas y de temperatura con humedad) y una pantalla separada de cuentas (impagas y pagadas).
 
 **Para la segunda entrega:** asociar cada usuario a una reserva.
