@@ -118,7 +118,7 @@ Errores: 401.
 
 ### `POST /api/turno`
 
-Pide abrir el refrigerador (botón de la web o página `/abrir` del QR). Si el usuario es `cliente`, crea u obtiene su cuenta del día. Crea un turno `pendiente` con **30 s** para abrir.
+Pide abrir el refrigerador (botón de la web o página `/abrir` del QR). Si el usuario es `cliente`, crea u obtiene su cuenta del día. Crea un turno `pendiente` con **5 s** para abrir.
 
 ```bash
 curl -X POST $API/turno -H "Authorization: Bearer $TOKEN"
@@ -175,11 +175,8 @@ curl $API/admin/estado -H "Authorization: Bearer $TOKEN"
 
 Serie para las gráficas, agrupada con `date_bin` en **máximo ~300 puntos**. `minutos` entre 1 y 10 080 (7 días), por defecto 60.
 
-Con `fecha=AAAA-MM-DD` (en lugar de `minutos`) devuelve **ese día completo** en hora de Bolivia, de 00:00 a 24:00 (un punto cada 288 s). Una fecha mal escrita o inexistente responde `400 { "error": "fecha debe tener el formato AAAA-MM-DD" }`.
-
 ```bash
 curl "$API/admin/lecturas?minutos=60" -H "Authorization: Bearer $TOKEN"
-curl "$API/admin/lecturas?fecha=2026-10-15" -H "Authorization: Bearer $TOKEN"
 ```
 **200**
 ```json
@@ -224,11 +221,8 @@ Errores: `400 { "error": "pagada debe ser true o false" }`, `404 { "error": "Cue
 
 Historial de usos (turnos `abierto`, `cerrado` y `liberado`; no muestra los expirados). `limite` máximo 500.
 
-Con `fecha=AAAA-MM-DD` devuelve solo los usos de ese día en hora de Bolivia (por la hora de apertura). Mismo `400` que `/admin/lecturas` si la fecha no es válida.
-
 ```bash
 curl "$API/admin/turnos?limite=20" -H "Authorization: Bearer $TOKEN"
-curl "$API/admin/turnos?fecha=2026-10-15&limite=500" -H "Authorization: Bearer $TOKEN"
 ```
 **200**
 ```json
@@ -251,7 +245,42 @@ curl -X POST $API/admin/liberar -H "Authorization: Bearer $TOKEN"
 
 ---
 
-## Dispositivo (ESP32)
+## Dispositivo (ESP32): WebSocket
+
+El nodo usa **una sola conexión WebSocket**, que se abre al arrancar y se mantiene.
+Se eligió así porque con HTTP el ESP32 abría un handshake TLS en cada envío, lo que
+agotaba su memoria, y porque permite que el backend le hable al nodo sin que este
+pregunte.
+
+**Conexión:** `wss://<api>/ws/dispositivo`, con el header `x-device-key` en el
+handshake. Si la clave no coincide, el servidor cierra con el código **4001**.
+
+**Mensajes del nodo al backend** (JSON, campo `t` con el tipo):
+
+| Mensaje | Campos | Cuándo |
+|---|---|---|
+| `lectura` | `botellas`, `temperatura`, `humedad`, `puerta` | cada 1 s |
+| `apertura` | `botellas` | al abrirse la puerta |
+| `corte` | `botellas` | puerta abierta 2 min |
+| `cierre` | `botellas` | al cerrarse la puerta |
+
+**Mensajes del backend al nodo:**
+
+| Mensaje | Campos | Cuándo |
+|---|---|---|
+| `estado` | `turno`, `estado`, `sin_usuario` | tras cada lectura, y **en cuanto se asigna un turno** |
+| `ack` | `de`, más el resultado del evento | al procesar un evento |
+
+El aviso de turno llega en unos 60 ms desde que la web lo pide, y es lo que
+dispara el pulso de la cerradura. Los eventos se reenvían cada 3 s hasta recibir
+su `ack`, igual que antes se reintentaban hasta recibir un 200.
+
+---
+
+## Dispositivo (ESP32): respaldo por HTTP
+
+Estas rutas se conservan por si el WebSocket falla. Para usarlas se sube
+`firmware/main_http.py` como `main.py`.
 
 Todas requieren el header `x-device-key`. Errores comunes: `401 { "error": "Dispositivo no autorizado" }` y `400 { "error": "botellas debe ser un entero entre 0 y 100" }`.
 

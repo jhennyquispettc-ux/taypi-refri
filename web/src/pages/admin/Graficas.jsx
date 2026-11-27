@@ -42,10 +42,9 @@ function tramosPuertaAbierta(puntos, pasoMs) {
   return tramos;
 }
 
-// Sin `desde`, la ventana termina ahora; con `desde` (un día elegido) el eje queda fijo
-function opcionesBase({ minutos, desde, puntos, ejesY }) {
+function opcionesBase({ minutos, puntos, ejesY }) {
   const pasoMs = Math.max(1, Math.ceil((minutos * 60) / 300)) * 1000; // igual que el backend
-  const inicio = desde ?? Date.now() - minutos * 60_000;
+  const ahora = Date.now();
   const texto = color('--texto-suave');
   const rejilla = color('--borde');
   return {
@@ -61,10 +60,9 @@ function opcionesBase({ minutos, desde, puntos, ejesY }) {
     scales: {
       x: {
         type: 'linear',
-        min: inicio,
-        max: inicio + minutos * 60_000,
-        // Un día: marcas cada 4 h (00:00, 04:00…; Bolivia es UTC−4, así que caen en horas exactas)
-        ticks: { color: texto, ...(desde != null ? { stepSize: 4 * 3_600_000 } : { maxTicksLimit: 6 }), callback: (v) => hora(v) },
+        min: ahora - minutos * 60_000,
+        max: ahora,
+        ticks: { color: texto, maxTicksLimit: 6, callback: (v) => hora(v) },
         grid: { color: rejilla },
       },
       ...ejesY(texto, rejilla),
@@ -72,7 +70,7 @@ function opcionesBase({ minutos, desde, puntos, ejesY }) {
   };
 }
 
-export function GraficaBotellas({ lecturas, minutos, desde }) {
+export function GraficaBotellas({ lecturas, minutos }) {
   const puntos = lecturas.map((l) => ({ ...l, t: new Date(l.momento).getTime() }));
   const verde = color('--verde');
   const datos = {
@@ -89,7 +87,6 @@ export function GraficaBotellas({ lecturas, minutos, desde }) {
   };
   const opciones = opcionesBase({
     minutos,
-    desde,
     puntos,
     ejesY: (texto, rejilla) => ({
       y: { beginAtZero: true, ticks: { color: texto, precision: 0 }, grid: { color: rejilla } },
@@ -98,7 +95,7 @@ export function GraficaBotellas({ lecturas, minutos, desde }) {
   return <div className="grafica"><Line data={datos} options={opciones} /></div>;
 }
 
-export function GraficaClima({ lecturas, minutos, desde }) {
+export function GraficaClima({ lecturas, minutos }) {
   const puntos = lecturas.map((l) => ({ ...l, t: new Date(l.momento).getTime() }));
   const datos = {
     datasets: [
@@ -125,7 +122,6 @@ export function GraficaClima({ lecturas, minutos, desde }) {
   };
   const opciones = opcionesBase({
     minutos,
-    desde,
     puntos,
     ejesY: (texto, rejilla) => ({
       y: {

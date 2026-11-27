@@ -24,6 +24,14 @@ El ESP32 DevKit V1 con MicroPython lee tres sensores (balanza, puerta y clima), 
 | DHT22 | GND (pin 4) | GND | |
 | LED verde | ánodo (pata larga) | GPIO25 (D25) | cátodo → 220 Ω → GND |
 | LED rojo | ánodo (pata larga) | GPIO26 (D26) | cátodo → 220 Ω → GND |
+| Módulo relé | VCC | **3V3** | a 5 V el optoacoplador no apaga del todo con los 3,3 V del ESP32 y el relé se queda pegado |
+| Módulo relé | GND | GND | |
+| Módulo relé | IN | GPIO33 (D33) | `PIN_CERRADURA = 33`, módulo JQC3F-05VDC-C |
+| Fuente 12 V | positivo | relé COM | **no toca el ESP32 en ningún punto** |
+| Cerradura solenoide | cable rojo | relé NO | en reposo sin corriente: trabada |
+| Cerradura solenoide | cable negro | negativo de la fuente 12 V | |
+| Diodo 1N4007 | franja (cátodo) | cable rojo de la cerradura | en paralelo con la bobina, absorbe el pico al apagar |
+| Diodo 1N4007 | otra pata | cable negro de la cerradura | |
 
 Todas las tierras (GND) son comunes.
 

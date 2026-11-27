@@ -4,11 +4,15 @@
 # =====================================================================
 
 # --- WiFi -------------------------------------------------------------
-WIFI_SSID = "TU_RED_WIFI"
-WIFI_PASSWORD = "TU_CONTRASEÑA_WIFI"
+WIFI_SSID = "TECNO SPARK 20"
+WIFI_PASSWORD = "123456789"
 
 # --- Backend (Express en Render) --------------------------------------
-API_URL = "http://192.168.31.130:3000/api/dispositivo"  # IP de tu PC en la red WiFi
+# Canal principal: una sola conexión WebSocket abierta. Evita el handshake TLS
+# de cada envío y permite que el backend avise del turno al instante.
+WS_URL = "wss://taypi-refri.onrender.com/ws/dispositivo"
+# Solo lo usa main_http.py, el respaldo por HTTP
+API_URL = "https://taypi-refri.onrender.com/api/dispositivo"
 DEVICE_KEY = "492a2e20084078edd6d608e2"  # igual a DEVICE_KEY de backend/.env
 
 # --- Pines (ESP32 DevKit V1) ------------------------------------------
@@ -34,3 +38,13 @@ SEGUNDOS_CORTE = 120            # puerta abierta: a los 2 min se envía el corte
 DEBOUNCE_PUERTA_MS = 80
 TIMEOUT_ESTABILIZAR_MS = 10000
 HTTP_TIMEOUT_S = 5
+
+# --- Cerradura (relé + solenoide de 12 V) -----------------------------
+PIN_CERRADURA = 33
+# El módulo lleva optoacoplador y se activa con 0. Va alimentado desde 3V3, no
+# desde VIN: a 5 V el optoacoplador nunca apaga del todo y el relé se queda pegado.
+# El pin va en colector abierto, con 0 conduce y con 1 queda al aire.
+RELE_ACTIVO_EN = 0
+MS_PULSO_CERRADURA = 1500    # el solenoide no debe pasar de unos segundos con corriente
+MS_ESPERA_PULSO = 3000       # descanso entre pulsos, para que no se caliente
+REINTENTOS_CERRADURA = 2     # pulsos extra si el sensor no detecta la puerta abierta

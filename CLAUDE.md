@@ -16,7 +16,7 @@ Producto mínimo de un proyecto académico de IoT. En el README están la puesta
 
 **Turnos**
 - Solo un usuario a la vez: lo garantiza el índice único parcial `turnos_un_activo`.
-- Hay **30 s para abrir** desde que se asigna el turno, más 2 s de gracia en el servidor.
+- Hay **20 s para abrir** desde que se asigna el turno, más 2 s de gracia en el servidor.
 - Dos formas de pedir el turno: el botón de la web y el QR del refrigerador (`/abrir`).
 
 **Eventos del ESP32**
@@ -30,7 +30,10 @@ Producto mínimo de un proyecto académico de IoT. En el README están la puesta
 - Una devolución de un cliente resta de su cuenta, sin bajar de 0. Si el turno es de un admin, el aumento es una reposición y no se crea cuenta. Una apertura sin turno queda registrada con `usuario_id` null.
 
 **Lecturas y web**
-- El ESP32 hace un POST de **lectura cada 1 s** y **se guardan todas**. La respuesta trae el estado del turno para el LED.
+- El ESP32 habla con el backend por una **única conexión WebSocket** (`/ws/dispositivo`, autenticada con `x-device-key`). Manda una **lectura cada 1 s** y **se guardan todas**.
+- Se eligió WebSocket sobre HTTP porque `urequests` abría un handshake TLS en cada envío, y sobre MQTT porque no hace falta broker y los mensajes entrantes mantienen despierto el plan gratuito de Render.
+- El backend **avisa al nodo** en cuanto se asigna un turno, sin esperar a su siguiente lectura. Medido: 61 ms. Eso es lo que dispara la cerradura.
+- Las rutas HTTP `/api/dispositivo/*` se conservan como respaldo (`firmware/main_http.py`).
 - La web consulta cada 2 s (polling, sin WebSockets).
 - El admin tiene un dashboard (gráficas de botellas y de temperatura con humedad) y una pantalla separada de cuentas (impagas y pagadas).
 
@@ -45,6 +48,7 @@ Producto mínimo de un proyecto académico de IoT. En el README están la puesta
 | DHT22 | GPIO15 |
 | LED verde | GPIO25 |
 | LED rojo | GPIO26 |
+| Relé de la cerradura | GPIO33 en colector abierto, módulo JQC3F alimentado desde 3V3, pulso de 1,5 s |
 
 ## Convenciones
 

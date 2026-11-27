@@ -8,7 +8,8 @@
     "start": "node src/index.js",
     "dev": "node --watch --env-file=.env src/index.js",
     "test": "node --test --test-concurrency=1 test/*.test.js",
-    "simular": "node --env-file=.env scripts/simular-esp32.mjs"
+    "simular": "node --env-file=.env scripts/simular-esp32.mjs",
+    "simular-ws": "node --env-file=.env scripts/simular-ws.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -18,7 +19,8 @@
     "express": "^5.3.0",
     "google-auth-library": "^11.3.0",
     "jsonwebtoken": "^9.0.3",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.16"

@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { autenticar, loginGoogle } from '../auth.js';
 import { query } from '../db.js';
 import { pedirTurno, expirarTurnos, turnoActivo, ultimaLectura, cuentaDeHoy } from '../turnos.js';
+import { avisarEstado } from '../ws.js';
 
 const router = Router();
 
@@ -47,6 +48,8 @@ router.get('/estado', async (req, res) => {
 // POST /api/turno -> pedir abrir el refrigerador
 router.post('/turno', async (req, res) => {
   const r = await pedirTurno(req.usuario);
+  // El nodo se entera en el acto y suelta la cerradura, sin esperar su lectura
+  if (r.ok) avisarEstado().catch((e) => console.error('aviso al nodo:', e.message));
   res.status(r.ok ? 200 : 409).json(r);
 });
 

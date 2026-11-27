@@ -98,3 +98,38 @@ class Leds:
             verde, rojo = 0, 1
         self.verde.value(verde)
         self.rojo.value(rojo)
+
+
+class Cerradura:
+    """Chapa solenoide por relé. Se suelta sola cuando el backend asigna el turno.
+
+    El pulso es bloqueante y el pin se devuelve en un finally, así es imposible
+    que la chapa quede energizada aunque algo falle en el resto del programa.
+    """
+
+    SUELTA = config.RELE_ACTIVO_EN
+    TRABADA = not config.RELE_ACTIVO_EN
+
+    def __init__(self):
+        self.pin = Pin(config.PIN_CERRADURA, Pin.OPEN_DRAIN, value=self.TRABADA)
+        self.pulsos = 0
+        self._ultimo = 0
+
+    def abrir(self):
+        """Un pulso: retrae el pestillo y lo devuelve."""
+        try:
+            self.pin.value(self.SUELTA)
+            time.sleep_ms(config.MS_PULSO_CERRADURA)
+        finally:
+            self.pin.value(self.TRABADA)
+        self.pulsos += 1
+        self._ultimo = time.ticks_ms()
+
+    def reintentar(self):
+        """La puerta sigue cerrada: otro pulso, si quedan reintentos y ya descansó."""
+        return (self.pulsos <= config.REINTENTOS_CERRADURA
+                and time.ticks_diff(time.ticks_ms(), self._ultimo) >= config.MS_ESPERA_PULSO)
+
+    def reposo(self):
+        self.pin.value(self.TRABADA)
+        self.pulsos = 0

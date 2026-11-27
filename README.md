@@ -25,7 +25,7 @@ ESP32 (MicroPython) ──HTTPS──►  API Express (Render)  ──pg──�
 ## Cómo funciona
 
 1. Te logueas con Google y tocas **Abrir refrigerador**, o escaneas el QR del refrigerador. Solo se puede si nadie lo está usando.
-2. El backend busca tu cuenta de hoy (si no existe, la crea) y te da el turno. El LED verde se enciende y tienes **30 s** para abrir la puerta.
+2. El backend busca tu cuenta de hoy (si no existe, la crea) y te da el turno. El LED verde se enciende y tienes **20 s** para abrir la puerta.
 3. **Al abrir**, el ESP32 envía cuántas botellas había. **Al cerrar**, envía cuántas quedan. La diferencia se suma a tu cuenta.
 4. Si la puerta sigue abierta a los **2 min**, el ESP32 envía un corte y se cobra lo sacado hasta ese momento. El refrigerador sigue siendo tuyo hasta que cierres la puerta, y lo que falte se cobra al cerrar.
 5. El admin ve las cuentas impagas y las marca como pagadas.
@@ -85,7 +85,7 @@ update usuarios set rol = 'admin' where email = 'tu-correo@gmail.com';
 ```
 
 ### 6. ESP32
-1. Edita `firmware/config.py` con el WiFi, la `API_URL` (`https://<tu-api>.onrender.com/api/dispositivo`) y la `DEVICE_KEY`.
+1. Edita `firmware/config.py` con el WiFi, la `WS_URL` (`wss://<tu-api>.onrender.com/ws/dispositivo`) y la `DEVICE_KEY`.
 2. Sube todos los archivos de `firmware/` con Thonny.
 3. Ejecuta `prueba_sensores.py` y ajusta `PUERTA_CERRADA_VALOR` al valor que muestre `pin` con la puerta cerrada.
 4. Reinicia la placa.
@@ -93,8 +93,13 @@ update usuarios set rol = 'admin' where email = 'tu-correo@gmail.com';
 Para probar sin hardware, con el backend corriendo:
 ```bash
 cd backend
-npm run simular
+npm run simular-ws
 ```
+Comandos: `a` abre la puerta, `c <n>` cierra con n botellas, `k <n>` corte, `q` sale.
+El antiguo `npm run simular` sigue existiendo y usa las rutas HTTP.
+
+Si el WebSocket diera problemas, se sube `main_http.py` como `main.py` y el nodo
+vuelve a enviar por HTTP, sin tocar el backend.
 
 ### 7. QR
 - **QR de las mesas:** la URL de la web.
