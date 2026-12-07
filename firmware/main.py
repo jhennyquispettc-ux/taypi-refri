@@ -2,8 +2,14 @@
 # Taypi Refri - Programa principal del ESP32 (MicroPython)
 #
 # Una sola conexión WebSocket con el backend, siempre abierta. Cada 1 s se
-# manda una lectura (botellas, temperatura, humedad, puerta) y el backend
+# manda una lectura (gramos, temperatura, humedad, puerta) y el backend
 # avisa del turno en cuanto cambia, sin esperar a la siguiente lectura.
+#
+# El nodo MIDE y el backend INTERPRETA: se mandan los gramos y el conteo de
+# unidades lo calcula el servidor con el peso del producto configurado. El
+# conteo que va en cada mensaje es solo un respaldo, para el caso de que no
+# haya producto activo en la base. Así cambiar de bebida es una pantalla en la
+# web y no una reprogramación de la placa.
 #
 # Eventos (se reintentan hasta que el backend los confirma, en orden):
 #   apertura -> botellas que había con la puerta cerrada
@@ -25,7 +31,7 @@ from machine import WDT
 import config
 import wifi
 from nodo import Nodo
-from sensores import Balanza, Puerta, Clima, Leds, Cerradura
+from sensores import Balanza, Puerta, Clima, Leds, Cerradura, Zumbador, modo_alarma
 
 print("Taypi Refri: iniciando...")
 wlan = wifi.wlan
@@ -37,18 +43,20 @@ puerta = Puerta()
 clima = Clima()
 leds = Leds()
 cerradura = Cerradura()
+zumbador = Zumbador()
 nodo = Nodo()
 
-pendientes = []            # eventos por confirmar: (tipo, botellas)
+pendientes = []            # eventos por confirmar: (tipo, gramos, botellas_respaldo)
 enviado_en = 0             # cuándo se mandó el primer pendiente
 sin_usuario = False        # el backend avisa que la puerta se abrió sin turno
 estado = "libre"           # libre | pendiente | abierto
 abierta = False
 t_abierta = 0
 corte_enviado = False
-botellas_cerrada = balanza.botellas_estables()
+gramos_cerrada, botellas_cerrada = balanza.medida_estable()
+gramos_actuales = gramos_cerrada
 botellas_actuales = botellas_cerrada
-ultimas_cerrada = []
+ultimas_cerrada = []       # gramos con la puerta cerrada, para dar el peso por asentado
 t_lectura = t_dht = t_wifi = 0
 
 
@@ -85,7 +93,7 @@ def procesar_entrantes():
             pendientes.pop(0)
 
 
-print("Taypi Refri iniciando. Botellas:", botellas_cerrada)
+print("Taypi Refri iniciando.", round(gramos_cerrada, 1), "g =", botellas_cerrada, "unidades (respaldo)")
 clima.leer()
 wdt = WDT(timeout=30000)   # reinicia la placa si el programa se cuelga
 
@@ -107,31 +115,33 @@ while True:
             abierta = True
             t_abierta = time.ticks_ms()
             corte_enviado = False
-            pendientes.append(("apertura", botellas_cerrada))
+            pendientes.append(("apertura", gramos_cerrada, botellas_cerrada))
             enviado_en = 0
-            print("Puerta ABIERTA, había", botellas_cerrada)
+            print("Puerta ABIERTA, había", round(gramos_cerrada, 1), "g")
 
         elif not ahora_abierta and abierta:
             abierta = False
-            botellas_cerrada = balanza.botellas_estables()
+            gramos_cerrada, botellas_cerrada = balanza.medida_estable()
+            gramos_actuales = gramos_cerrada
             botellas_actuales = botellas_cerrada
             ultimas_cerrada = []
-            pendientes.append(("cierre", botellas_cerrada))
+            pendientes.append(("cierre", gramos_cerrada, botellas_cerrada))
             enviado_en = 0
-            print("Puerta CERRADA, quedan", botellas_cerrada)
+            print("Puerta CERRADA, quedan", round(gramos_cerrada, 1), "g")
 
         elif abierta and not corte_enviado and vencido(t_abierta, config.SEGUNDOS_CORTE * 1000):
             corte_enviado = True
-            pendientes.append(("corte", balanza.botellas_estables(5000)))
+            g, b = balanza.medida_estable(5000)
+            pendientes.append(("corte", g, b))
             enviado_en = 0
             print("Corte automático a los 2 min")
 
         # --- Eventos: se reenvían hasta que el backend los confirma ---
         if pendientes and nodo.conectado and vencido(enviado_en, 3000):
-            tipo, botellas = pendientes[0]
-            if nodo.enviar({"t": tipo, "botellas": botellas}):
+            tipo, gramos, botellas = pendientes[0]
+            if nodo.enviar({"t": tipo, "gramos": round(gramos, 1), "botellas": botellas}):
                 enviado_en = time.ticks_ms()
-                print("->", tipo, botellas)
+                print("->", tipo, round(gramos, 1), "g")
 
         # --- Cerradura: reintentos si la puerta no llegó a abrirse ----
         if estado == "pendiente" and not abierta and cerradura.reintentar():
@@ -140,14 +150,19 @@ while True:
         # --- Lectura periódica ----------------------------------------
         if vencido(t_lectura, config.INTERVALO_LECTURA_MS):
             t_lectura = time.ticks_ms()
-            botellas_actuales = balanza.botellas()
+            gramos_actuales = balanza.gramos()
+            botellas_actuales = balanza.contar(gramos_actuales)
             if not abierta:
-                # Solo se acepta como "antes" un conteo repetido 3 veces seguidas
-                ultimas_cerrada = (ultimas_cerrada + [botellas_actuales])[-3:]
-                if len(ultimas_cerrada) == 3 and ultimas_cerrada[0] == ultimas_cerrada[1] == ultimas_cerrada[2]:
-                    botellas_cerrada = botellas_actuales
+                # Solo se acepta como "antes" un peso que se repitió estable
+                # 3 veces seguidas, dentro del margen en gramos.
+                ultimas_cerrada = (ultimas_cerrada + [gramos_actuales])[-3:]
+                if (len(ultimas_cerrada) == 3
+                        and max(ultimas_cerrada) - min(ultimas_cerrada) <= config.MARGEN_ESTABLE_G):
+                    gramos_cerrada = sorted(ultimas_cerrada)[1]
+                    botellas_cerrada = balanza.contar(gramos_cerrada)
             nodo.enviar({
                 "t": "lectura",
+                "gramos": round(gramos_actuales, 1),
                 "botellas": botellas_actuales,
                 "temperatura": clima.temperatura,
                 "humedad": clima.humedad,
@@ -165,10 +180,20 @@ while True:
             leds.modo = Leds.SIN_TURNO
         leds.actualizar()
 
+        # --- Zumbador: la alarma local --------------------------------
+        # La regla de cuándo suena cada cosa vive en sensores.modo_alarma(),
+        # que es una función pura y está cubierta por test_firmware.py.
+        ms_abierta = time.ticks_diff(time.ticks_ms(), t_abierta) if abierta else 0
+        zumbador.pedir(modo_alarma(abierta, sin_usuario, ms_abierta))
+        zumbador.actualizar()
+
     except Exception as e:
-        # El nodo sigue vivo: se corta la conexión para que se rehaga sola
+        # El nodo sigue vivo: se corta la conexión para que se rehaga sola.
+        # El zumbador se calla porque con el programa en falla no se puede
+        # afirmar que haya una alarma real; la vuelta siguiente lo redecide.
         print("Error en el bucle:", e)
         cerradura.reposo()
+        zumbador.callar()
         nodo.caer()
         time.sleep_ms(500)
 
