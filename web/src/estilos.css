@@ -1,18 +1,24 @@
 /* Estilos de Taypi Refri.
  *
- * La identidad sale de la presentación de Taypi Uta, y es la misma: arena y
- * tierra de Tiwanaku, con terracota, granate, ocre, fucsia y verde del aguayo.
+ * La identidad sale de la presentación de Taypi Uta, y es la misma: el naranja
+ * quemado del logo y el blanco, sobre arena de Tiwanaku, con granate, ocre y
+ * terracota como la misma familia en distintas claridades.
  * Los valores de color, las tipografías y los recursos (cejilla, franja,
  * tarjeta con barra lateral de color, cifra grande) son los de las
  * diapositivas, para que la web y la defensa se lean como una sola cosa.
  *
  * Criterio visual, tomado de ahí:
  *  - Fondo de arena clara, tarjetas blancas. Claro, nunca oscuro.
- *  - **Todo recto**: ni una esquina redondeada, ni una sombra, ni un degradado.
- *    La separación la hacen líneas de 1 px y barras de color de 4 px.
+ *  - **Una sola familia de color.** Todo lo que no es blanco ni arena es el
+ *    naranja de la marca o un pariente suyo (granate, terracota, ocre). El
+ *    único color frío es el celeste, y vive dentro de las gráficas: ahí hace
+ *    falta separar dos series, en la interfaz no hace falta nada.
+ *  - El verde, el ámbar y el granate quedaron solo como **estado** (listo,
+ *    atención, error). Si un color no significa algo, no está.
+ *  - Esquinas blandas por dentro (`--radio`), rectas en lo que llega al borde
+ *    de la pantalla. Ni sombras ni degradados: la separación la hacen líneas
+ *    de 1 px y barras de color de 4 px.
  *  - Títulos y cifras en Oswald; el texto corrido, en Nunito Sans.
- *  - El color es señal, no decoración: marca la sección activa, el estado y
- *    la franja de aguayo.
  *
  * Donde la diapositiva y la pantalla no quieren lo mismo, manda la pantalla.
  * Una diapositiva se mira tres minutos desde lejos; esto se usa todos los
@@ -35,6 +41,9 @@
 
 :root {
   /* Paleta de Taypi Uta, los mismos valores que las diapositivas */
+  /* El naranja quemado del fondo del logo. Es el color con el que la gente
+     reconoce a Taypi Uta, así que llena la barra en vez de asomar en un filo. */
+  --naranja: #B5491C;
   --arena: #F4E6CE;
   --arena-clara: #FBF3E4;
   --tierra: #2E1A12;
@@ -42,8 +51,13 @@
   --granate: #8E2F26;
   --ocre: #E9B33C;
   --adobe: #A5664A;
-  --fucsia: #D81E5B;
   --verde: #2E7D5B;
+  /* El celeste es el ÚNICO color frío de la paleta y existe para un solo
+     trabajo: la segunda serie de las gráficas. Dos líneas en la misma familia
+     cálida se confunden; una cálida y una fría se separan solas, incluso
+     impresas en blanco y negro, porque además cambian de claridad.
+     Fuera de las gráficas no aparece. */
+  --celeste: #3C7FB8;
 
   /* Tipografías de las diapositivas, con los mismos respaldos */
   --titulos: 'Oswald', 'Trebuchet MS', sans-serif;
@@ -67,12 +81,18 @@
      arena (3.4:1). Un deshabilitado que no se lee es un botón sin etiqueta. */
   --apagado: #8A7968;
 
-  /* Barra lateral: blanca, para que la franja de aguayo se vea completa */
-  --barra: #FFFFFF;
-  --barra-texto: var(--tierra);
-  --barra-suave: #7A5A44;
-  --barra-borde: var(--borde);
-  --barra-activo: var(--terracota);
+  /* Barra lateral y cabecera: naranja lleno. Antes eran blancas y la identidad
+     no se veía por ningún lado; llenas, el color de Taypi Uta está en todas
+     las pantallas sin robarle sitio al contenido.
+     Medido: el blanco sobre este naranja da 5.35:1 y el crema suave 4.85:1. */
+  --barra: var(--naranja);
+  --barra-texto: #FFFFFF;
+  --barra-suave: #FDF3EC;
+  --barra-borde: #C9743F;
+  /* El activo va en granate, no en terracota: sobre naranja la terracota casi
+     no se distingue, y el granate sí, porque cambia de claridad y no solo de tono. */
+  --barra-activo: var(--granate);
+  --barra-hover: rgba(255, 255, 255, 0.15);
 
   --ok-fondo: #E4EFE7;
   --ok-texto: #215E43;
@@ -83,12 +103,22 @@
   --info-fondo: var(--arena);
   --info-texto: var(--texto-suave);
 
+  /* Las dos series de la gráfica de clima: una cálida y una fría. Es el único
+     sitio donde conviven, y es a propósito: dos líneas de la misma familia se
+     confunden al cruzarse. La franja de «puerta abierta» va de un pardo
+     neutro, no de un tercer color, para no competir con las dos líneas. */
+  --stock: var(--celeste);
   --temperatura: var(--terracota);
-  --humedad: var(--verde);
-  --puerta-sombra: rgba(233, 179, 60, 0.26);
+  --humedad: var(--celeste);
+  --puerta-sombra: rgba(165, 102, 74, 0.16);
 
-  /* Recto, como en las diapositivas */
-  --radio: 0;
+  /* Esquinas: una escala corta, no un valor suelto por elemento. La
+     diapositiva va recta porque se mira de lejos; esto se toca todos los días
+     y el borde blando ayuda a leer dónde empieza y termina cada bloque.
+     Lo que llega al borde de la pantalla (barra, aguayo, banda de foto) sigue
+     recto: ahí una curva solo deja asomar un triangulito de fondo. */
+  --radio: 10px;
+  --radio-control: 6px;
   --sombra: none;
   color-scheme: light;
 }
@@ -175,18 +205,22 @@ code {
   height: 100vh;
 }
 
-/* Franja de aguayo: los siete colores del textil del comedor, planos y en el
-   mismo orden que en las diapositivas. La cuarta banda es arena a propósito:
-   en el tejido ese hilo también es claro. */
+/* Franja de aguayo, en una sola familia.
+   El aguayo real tiene fucsia y verde, pero copiarlos aquí metía siete tonos
+   distintos en una franja de 6 px y la página entera quedaba multicolor: la
+   franja gritaba más que el dato. Así que se teje con la familia cálida de la
+   marca —granate, naranja, ocre, arena— y se ordena en espejo, oscuro a claro
+   y de vuelta, que es como se lee una faja tejida. Son cuatro colores en siete
+   bandas: sigue siendo un textil, ya no un arcoíris. */
 .aguayo { display: flex; height: 6px; }
 .aguayo span { flex: 1; }
-.aguayo span:nth-child(1) { background: #D81E5B; }
-.aguayo span:nth-child(2) { background: #E8702A; }
-.aguayo span:nth-child(3) { background: #E9B33C; }
-.aguayo span:nth-child(4) { background: #F4E6CE; }
-.aguayo span:nth-child(5) { background: #2E7D5B; }
-.aguayo span:nth-child(6) { background: #8E2F26; }
-.aguayo span:nth-child(7) { background: #E9B33C; }
+.aguayo span:nth-child(1) { background: var(--granate); }
+.aguayo span:nth-child(2) { background: var(--naranja); }
+.aguayo span:nth-child(3) { background: #E8702A; }
+.aguayo span:nth-child(4) { background: var(--ocre); }
+.aguayo span:nth-child(5) { background: #E8702A; }
+.aguayo span:nth-child(6) { background: var(--naranja); }
+.aguayo span:nth-child(7) { background: var(--granate); }
 
 .cabecera {
   background: var(--barra);
@@ -224,18 +258,30 @@ code {
   font-size: 0.66rem;
   font-weight: 500;
   letter-spacing: 0.18em;
-  color: var(--rotulo);
+  color: var(--barra-suave);
   margin-top: 1px;
 }
+
+/* La cruz escalonada del logo, reducida a silueta. Hace de marca arriba de la
+   barra y de viñeta en cada sección: es el rasgo de Taypi Uta que más se
+   reconoce y el que menos cuesta repetir. */
+.escalon { flex: 0 0 auto; }
+.marca .escalon { width: 30px; height: 30px; }
+.nav-lateral .escalon, .nav .escalon { width: 14px; height: 14px; }
 
 .nav, .nav-lateral { display: flex; }
 .nav { align-items: center; flex-wrap: wrap; gap: 2px; }
 .nav-lateral { flex-direction: column; margin-top: 24px; }
 
 .nav a, .nav-lateral a, .nav-salir {
-  color: var(--texto-suave);
+  color: var(--barra-suave);
   text-decoration: none;
-  padding: 11px 16px;
+  padding: 11px 14px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: var(--radio-control);
   font-size: 0.8rem;
   font-weight: 500;
   background: none;
@@ -244,28 +290,34 @@ code {
   text-align: left;
   transition: background-color 120ms, color 120ms;
 }
+.nav-lateral { padding: 0 10px; }
 .nav a:hover, .nav-lateral a:hover, .nav-salir:hover {
-  background: var(--arena);
-  color: var(--tierra);
+  background: var(--barra-hover);
+  color: var(--barra-texto);
 }
 
-/* La sección activa se pinta como los rótulos de color de las diapositivas:
-   bloque de terracota con texto crema. Sobre blanco una línea sola se
-   pierde, y con cuatro entradas un bloque sólido se lee de un golpe. */
+/* La sección activa, un bloque de granate sobre el naranja de la barra. Con
+   cuatro entradas un bloque sólido se lee de un golpe, y el granate se
+   distingue del fondo porque cambia de claridad, no solo de tono (8:1). */
 .nav-lateral a.active,
 .nav-lateral a.active:hover {
   background: var(--barra-activo);
-  color: var(--primario-texto);
+  color: #FFFFFF;
 }
+/* En la cabecera del cliente no hay bloque: un filo de ocre abajo alcanza,
+   porque son dos entradas y el bloque pesaría de más. */
 .nav a.active {
-  color: var(--granate);
-  box-shadow: inset 0 -3px 0 var(--terracota);
+  color: #FFFFFF;
+  box-shadow: inset 0 -3px 0 var(--ocre);
 }
 
 .nav-salir {
   margin-top: auto;
-  color: var(--rotulo);
-  border-top: 1px solid var(--borde);
+  color: var(--barra-suave);
+  border-top: 1px solid var(--barra-borde);
+  border-radius: 0;
+  margin-inline: 10px;
+  padding-inline: 14px;
 }
 .nav .nav-salir { margin-top: 0; border-top: none; }
 
@@ -309,6 +361,7 @@ code {
 .tarjeta {
   background: var(--superficie);
   border: 1px solid var(--borde);
+  border-radius: var(--radio);
   padding: 18px;
   display: flex;
   flex-direction: column;
@@ -360,7 +413,8 @@ code {
 }
 .insignia {
   display: inline-block;
-  padding: 3px 9px;
+  border-radius: 999px;
+  padding: 4px 11px;
   font-size: 0.7rem;
   font-weight: 500;
   white-space: nowrap;
@@ -387,7 +441,7 @@ code {
 .dato-etiqueta { color: var(--rotulo); font-size: 0.72rem; font-weight: 500; margin-top: 6px; }
 
 /* ---------- Turno (cuenta regresiva) ---------- */
-.turno { padding: 20px; text-align: center; display: flex; flex-direction: column; gap: 6px; }
+.turno { border-radius: var(--radio); padding: 20px; text-align: center; display: flex; flex-direction: column; gap: 6px; }
 .turno-titulo { font-family: var(--titulos); font-size: 1.4rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 .turno-pendiente { background: var(--verde); color: var(--arena-clara); }
 .turno-segundos {
@@ -415,6 +469,7 @@ code {
   justify-content: center;
   gap: 6px;
   min-height: 44px;
+  border-radius: var(--radio-control);
   transition: background-color 120ms, border-color 120ms, color 120ms;
 }
 .btn:hover:not(:disabled) { background: var(--arena); }
@@ -427,7 +482,10 @@ code {
   cursor: not-allowed;
 }
 .btn:focus-visible, .segmentado button:focus-visible, .pestanas button:focus-visible {
-  outline: 3px solid var(--verde);
+  /* El foco va de tierra, no de un color de la paleta. Tiene que verse igual
+     sobre la barra naranja, sobre arena y sobre una tarjeta blanca, y el verde
+     solo significa «listo»: gastarlo en el foco le quita el significado. */
+  outline: 3px solid var(--tierra);
   outline-offset: 2px;
 }
 .btn-primario { background: var(--primario); border-color: var(--primario); color: var(--primario-texto); }
@@ -559,7 +617,7 @@ code {
   width: 14px;
   height: 10px;
   background: var(--puerta-sombra);
-  border: 1px solid var(--ocre);
+  border: 1px solid var(--adobe);
   vertical-align: middle;
   margin-right: 4px;
 }
@@ -614,7 +672,7 @@ code {
   color: var(--texto);
   min-height: 44px;
 }
-.campo:focus { outline: 2px solid var(--verde); border-color: transparent; }
+.campo:focus { outline: 2px solid var(--tierra); border-color: transparent; }
 .fecha-grupo { font-size: 1rem; }
 .fecha-grupo::first-letter { text-transform: uppercase; }
 .lista-cuentas { list-style: none; margin: 0; padding: 0; }

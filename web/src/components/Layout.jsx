@@ -6,8 +6,9 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth.jsx';
 
-// Franja de aguayo: el textil del comedor. Siete colores planos, en el mismo
-// orden que la franja de las diapositivas de la defensa.
+// Franja de aguayo: el textil del comedor, tejido con la familia cálida de la
+// marca (granate, naranja, ocre) y en espejo. Siete bandas, cuatro colores; los
+// colores concretos están en estilos.css, acá solo va la cantidad de bandas.
 export function Aguayo() {
   return (
     <div className="aguayo" aria-hidden="true">

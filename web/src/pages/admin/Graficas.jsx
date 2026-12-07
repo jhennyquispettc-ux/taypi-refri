@@ -72,14 +72,16 @@ function opcionesBase({ minutos, puntos, ejesY }) {
 
 export function GraficaBotellas({ lecturas, minutos }) {
   const puntos = lecturas.map((l) => ({ ...l, t: new Date(l.momento).getTime() }));
-  const verde = color('--verde');
+  // El color sale de `--stock` y no de un valor escrito acá: la paleta vive
+  // en estilos.css y las gráficas son el único sitio frío de la interfaz.
+  const linea = color('--stock');
   const datos = {
     datasets: [{
       label: 'Botellas',
       data: puntos.map((p) => ({ x: p.t, y: p.botellas })),
       stepped: true,
-      borderColor: verde,
-      backgroundColor: `${verde}22`,
+      borderColor: linea,
+      backgroundColor: `${linea}22`,
       fill: true,
       pointRadius: 0,
       borderWidth: 2,
