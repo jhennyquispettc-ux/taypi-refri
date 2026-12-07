@@ -1,17 +1,25 @@
-// Endpoints del administrador (dashboard y cuentas)
+// Endpoints del administrador (dashboard, cuentas, productos y autodiagnóstico)
 import { Router } from 'express';
 import { autenticar, soloAdmin } from '../auth.js';
 import { query } from '../db.js';
 import { expirarTurnos, turnoActivo, ultimaLectura } from '../turnos.js';
+import {
+  listarProductos, crearProducto, editarProducto, activarProducto, borrarProducto,
+  productoActivo,
+} from '../productos.js';
+import { listarAnomalias, resumenAnomalias, estadoModelo } from '../anomalias.js';
 
 const router = Router();
 router.use(autenticar, soloAdmin);
 
-// GET /api/admin/estado -> turno actual (con usuario) y última lectura
+// GET /api/admin/estado -> turno actual (con usuario), última lectura,
+// producto configurado y cuántas anomalías hay abiertas
 router.get('/estado', async (req, res) => {
   await expirarTurnos();
-  const [turno, lectura] = await Promise.all([turnoActivo(), ultimaLectura()]);
-  res.json({ turno, lectura });
+  const [turno, lectura, producto, anomalias] = await Promise.all([
+    turnoActivo(), ultimaLectura(), productoActivo(), resumenAnomalias().catch(() => null),
+  ]);
+  res.json({ turno, lectura, producto, anomalias });
 });
 
 // GET /api/admin/lecturas?minutos=60 -> serie para las gráficas (máx. ~300 puntos)
@@ -21,10 +29,11 @@ router.get('/lecturas', async (req, res) => {
   const { rows } = await query(
     `select date_bin(make_interval(secs => $2), creado_en, timestamptz '2000-01-01') as momento,
             round(avg(botellas))::int    as botellas,
+            round(avg((to_jsonb(l) ->> 'gramos')::numeric), 1)::float as gramos,
             round(avg(temperatura), 1)::float as temperatura,
             round(avg(humedad), 1)::float     as humedad,
             bool_or(puerta_abierta)       as puerta_abierta
-       from lecturas
+       from lecturas l
       where creado_en > now() - make_interval(mins => $1)
       group by 1 order by 1`,
     [minutos, segundosPorPunto],
@@ -81,6 +90,140 @@ router.post('/liberar', async (req, res) => {
       where estado in ('pendiente', 'abierto') returning id`,
   );
   res.json({ ok: rows.length > 0 });
+});
+
+// ---------------------------------------------------------------------------
+// Productos
+//
+// El peso unitario dejó de estar quemado en firmware/config.py: se configura
+// acá y el cambio surte efecto en la siguiente lectura, sin reprogramar la
+// placa con Thonny.
+// ---------------------------------------------------------------------------
+
+function validarProducto({ nombre, peso_unitario, tolerancia_g }, { parcial = false } = {}) {
+  if (!parcial || nombre !== undefined) {
+    if (typeof nombre !== 'string' || nombre.trim().length < 2 || nombre.length > 80) {
+      return 'nombre debe tener entre 2 y 80 caracteres';
+    }
+  }
+  if (!parcial || peso_unitario !== undefined) {
+    const p = Number(peso_unitario);
+    if (!Number.isFinite(p) || p <= 0 || p > 20000) return 'peso_unitario debe estar entre 0 y 20000 gramos';
+  }
+  if (tolerancia_g !== undefined && tolerancia_g !== null) {
+    const t = Number(tolerancia_g);
+    if (!Number.isFinite(t) || t <= 0 || t > 5000) return 'tolerancia_g debe estar entre 0 y 5000 gramos';
+  }
+  return null;
+}
+
+// GET /api/admin/productos
+router.get('/productos', async (req, res) => {
+  res.json(await listarProductos());
+});
+
+// POST /api/admin/productos { nombre, peso_unitario, tolerancia_g? }
+router.post('/productos', async (req, res) => {
+  const cuerpo = req.body ?? {};
+  const error = validarProducto(cuerpo);
+  if (error) return res.status(400).json({ error });
+  try {
+    res.status(201).json(await crearProducto({
+      nombre: cuerpo.nombre.trim(),
+      peso_unitario: Number(cuerpo.peso_unitario),
+      tolerancia_g: cuerpo.tolerancia_g === undefined ? 30 : Number(cuerpo.tolerancia_g),
+    }));
+  } catch (e) {
+    if (e.code === '23505') return res.status(409).json({ error: 'Ya existe un producto con ese nombre' });
+    throw e;
+  }
+});
+
+// PATCH /api/admin/productos/:id
+router.patch('/productos/:id', async (req, res) => {
+  const cuerpo = req.body ?? {};
+  const error = validarProducto(cuerpo, { parcial: true });
+  if (error) return res.status(400).json({ error });
+  const fila = await editarProducto(Number(req.params.id), {
+    nombre: cuerpo.nombre?.trim(),
+    peso_unitario: cuerpo.peso_unitario === undefined ? undefined : Number(cuerpo.peso_unitario),
+    tolerancia_g: cuerpo.tolerancia_g === undefined ? undefined : Number(cuerpo.tolerancia_g),
+  });
+  if (!fila) return res.status(404).json({ error: 'Producto no encontrado' });
+  res.json(fila);
+});
+
+// POST /api/admin/productos/:id/activar -> es el que está en la balanza
+router.post('/productos/:id/activar', async (req, res) => {
+  const fila = await activarProducto(Number(req.params.id));
+  if (!fila) return res.status(404).json({ error: 'Producto no encontrado' });
+  res.json(fila);
+});
+
+// DELETE /api/admin/productos/:id (no se borra el activo)
+router.delete('/productos/:id', async (req, res) => {
+  const ok = await borrarProducto(Number(req.params.id));
+  if (!ok) return res.status(409).json({ error: 'No se puede borrar el producto activo' });
+  res.json({ ok: true });
+});
+
+// POST /api/admin/productos/:id/pesar { unidades }
+//
+// Ayudante de configuración: se ponen N unidades en el estante, se dice cuántas
+// son, y el peso unitario sale de la propia balanza. Evita tener que buscar el
+// peso en una etiqueta y evita el error de tipeo, que acá cuesta cobros malos.
+router.post('/productos/:id/pesar', async (req, res) => {
+  const unidades = Number((req.body ?? {}).unidades);
+  if (!Number.isInteger(unidades) || unidades < 1 || unidades > 100) {
+    return res.status(400).json({ error: 'unidades debe ser un entero entre 1 y 100' });
+  }
+  const lectura = await ultimaLectura();
+  if (!lectura?.en_linea) {
+    return res.status(409).json({ error: 'El nodo no está enviando lecturas en este momento' });
+  }
+  if (!Number.isFinite(lectura.gramos)) {
+    return res.status(409).json({ error: 'El nodo todavía no manda gramos: falta actualizar el firmware' });
+  }
+  const peso = lectura.gramos / unidades;
+  if (peso <= 0) {
+    return res.status(409).json({ error: `La balanza mide ${lectura.gramos} g: no se puede repartir entre ${unidades}` });
+  }
+  const fila = await editarProducto(Number(req.params.id), { peso_unitario: Math.round(peso * 100) / 100 });
+  if (!fila) return res.status(404).json({ error: 'Producto no encontrado' });
+  res.json({ ...fila, medido_g: lectura.gramos, unidades });
+});
+
+// ---------------------------------------------------------------------------
+// Autodiagnóstico
+// ---------------------------------------------------------------------------
+
+// GET /api/admin/anomalias?abiertas=true
+router.get('/anomalias', async (req, res) => {
+  res.json(await listarAnomalias({ abiertas: req.query.abiertas === 'true' }));
+});
+
+// POST /api/admin/anomalias/:id/resolver -> el personal la revisó y la cierra
+router.post('/anomalias/:id/resolver', async (req, res) => {
+  const { rows } = await query(
+    `update anomalias set resuelta_en = now() where id = $1 and resuelta_en is null returning id`,
+    [Number(req.params.id)],
+  );
+  res.json({ ok: rows.length > 0 });
+});
+
+// GET /api/admin/anomalias/modelo -> los umbrales aprendidos y cuándo.
+// Va además cuántas lecturas del histórico son simuladas: un umbral que
+// parece medido y no lo es engaña, así que la web lo tiene que poder decir.
+router.get('/anomalias/modelo', async (req, res) => {
+  const umbrales = await estadoModelo();
+  let simuladas = 0;
+  try {
+    const { rows } = await query('select count(*)::int as n from lecturas where simulado');
+    simuladas = rows[0].n;
+  } catch {
+    simuladas = 0;   // migración 03 pendiente: no hay ninguna simulada
+  }
+  res.json({ umbrales, simuladas });
 });
 
 export default router;

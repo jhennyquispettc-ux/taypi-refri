@@ -8,6 +8,8 @@ import { PGlite } from '@electric-sql/pglite';
 import { usarAdaptador } from '../src/db.js';
 import { configurarAuth, usarVerificador } from '../src/auth.js';
 import { crearApp } from '../src/app.js';
+import { reiniciarEstado, olvidarModelo } from '../src/anomalias.js';
+import { aplicarMigraciones } from '../src/migraciones.js';
 
 const config = {
   jwtSecret: 'secreto-de-prueba',
@@ -22,6 +24,9 @@ const pg = () => db;
 before(async () => {
   db = new PGlite();
   await db.exec(fs.readFileSync(new URL('../../sql/esquema.sql', import.meta.url), 'utf8'));
+  // Las migraciones se aplican con el mismo código que usa el servidor al
+  // arrancar: si se agrega una y se olvida registrarla, las pruebas lo ven.
+  await aplicarMigraciones((sql) => db.exec(sql));
   usarAdaptador(db);
   configurarAuth(config);
   // Simula Google: el "credential" es el email
@@ -180,4 +185,158 @@ test('admin libera un turno trabado y obtiene las lecturas para las gráficas', 
 test('validación de datos del ESP32', async () => {
   assert.equal((await esp('cierre', { botellas: -1 })).status, 400);
   assert.equal((await esp('apertura', {})).status, 400);
+});
+
+// =====================================================================
+// Migración 02: el peso del producto deja de estar quemado en el firmware
+// =====================================================================
+const productos = () => api('GET', '/admin/productos', { token: admin.token });
+const activar = (id) => api('POST', `/admin/productos/${id}/activar`, { token: admin.token });
+const anomaliasAbiertas = async () =>
+  (await api('GET', '/admin/anomalias?abiertas=true', { token: admin.token })).data;
+const leer = (campos) => esp('lectura', { temperatura: 8, humedad: 50, puerta_abierta: false, ...campos });
+
+test('el conteo lo decide el producto configurado, no el firmware', async () => {
+  // La migración dejó activo el producto con el que venía quemado config.py
+  const coca = (await productos()).data.find((p) => p.activo);
+  assert.equal(coca.peso_unitario, 362.04);
+
+  // El nodo manda gramos. El "botellas" absurdo es a propósito: se ignora
+  // mientras haya gramos y producto configurado.
+  await leer({ gramos: 362.04 * 5, botellas: 99 });
+  let est = (await api('GET', '/admin/estado', { token: admin.token })).data;
+  assert.equal(est.lectura.botellas, 5);
+  assert.equal(est.lectura.gramos, 1810.2);
+  assert.equal(est.producto.nombre, coca.nombre);
+
+  // Otro producto de otro peso: el mismo peso en la balanza da otro conteo,
+  // y no hubo que reprogramar la placa.
+  const nuevo = await api('POST', '/admin/productos', {
+    token: admin.token,
+    body: { nombre: 'Cerveza 1 L', peso_unitario: 1000, tolerancia_g: 40 },
+  });
+  assert.equal(nuevo.status, 201);
+  await activar(nuevo.data.id);
+  await leer({ gramos: 3000 });
+  est = (await api('GET', '/admin/estado', { token: admin.token })).data;
+  assert.equal(est.lectura.botellas, 3);
+  assert.equal(est.producto.nombre, 'Cerveza 1 L');
+
+  // Un solo producto activo a la vez: lo garantiza productos_un_activo
+  assert.equal((await productos()).data.filter((p) => p.activo).length, 1);
+});
+
+test('el ayudante de pesado saca el peso unitario de la propia balanza', async () => {
+  await leer({ gramos: 1810 });   // 5 unidades en el estante
+  const cerveza = (await productos()).data.find((p) => p.nombre === 'Cerveza 1 L');
+  const r = await api('POST', `/admin/productos/${cerveza.id}/pesar`, {
+    token: admin.token, body: { unidades: 5 },
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.peso_unitario, 362);
+  assert.equal(r.data.medido_g, 1810);
+
+  assert.equal((await api('POST', `/admin/productos/${cerveza.id}/pesar`, {
+    token: admin.token, body: { unidades: 0 },
+  })).status, 400);
+});
+
+test('el autodiagnóstico ve que el peso no es múltiplo del producto', async () => {
+  // Umbrales chicos para no necesitar 20 lecturas en la prueba
+  await pg().query(
+    `insert into anomalias_modelo (clave, valor, n_muestras)
+     values ('ventana_estable', 3, 0), ('ruido_sigma_g', 1, 0), ('k_sigma', 2, 0)
+     on conflict (clave) do update set valor = excluded.valor`,
+  );
+  olvidarModelo();
+
+  const jugo = await api('POST', '/admin/productos', {
+    token: admin.token, body: { nombre: 'Jugo 2 L', peso_unitario: 2000, tolerancia_g: 50 },
+  });
+  await activar(jugo.data.id);
+
+  // No existe medio jugo: 900 g sobre un producto de 2000 g no tiene explicación
+  reiniciarEstado();
+  for (let i = 0; i < 3; i++) await leer({ gramos: 900 });
+  const a = (await anomaliasAbiertas()).find((x) => x.tipo === 'peso_fuera_de_multiplo');
+  assert.ok(a, 'debería haberse abierto la anomalía');
+  assert.equal(a.severidad, 'grave');
+
+  // Vuelve a ser múltiplo exacto: se cierra sola, nadie la cierra a mano
+  reiniciarEstado();
+  for (let i = 0; i < 3; i++) await leer({ gramos: 4000 });
+  assert.ok(!(await anomaliasAbiertas()).find((x) => x.tipo === 'peso_fuera_de_multiplo'));
+});
+
+test('el autodiagnóstico ve un sensor de peso pegado', async () => {
+  await pg().query(
+    `insert into anomalias_modelo (clave, valor) values ('n_pegado', 3)
+     on conflict (clave) do update set valor = 3`,
+  );
+  olvidarModelo();
+  reiniciarEstado();
+
+  // Una celda de carga sana nunca repite el mismo valor exacto
+  for (let i = 0; i < 3; i++) await leer({ gramos: 4000 });
+  assert.ok((await anomaliasAbiertas()).find((x) => x.tipo === 'sensor_pegado'));
+
+  // Al moverse otra vez, deja de estar pegado
+  await leer({ gramos: 4012 });
+  assert.ok(!(await anomaliasAbiertas()).find((x) => x.tipo === 'sensor_pegado'));
+});
+
+test('una apertura sin turno queda anotada como anomalía de seguridad', async () => {
+  await api('POST', '/admin/liberar', { token: admin.token });
+  await pg().query(`update anomalias set resuelta_en = now() where resuelta_en is null`);
+
+  await esp('apertura', { gramos: 4000 });
+  const a = (await anomaliasAbiertas()).find((x) => x.tipo === 'apertura_sin_turno');
+  assert.ok(a);
+  assert.equal(a.severidad, 'grave');
+
+  // Al cerrarse la puerta, el incidente ya no está en curso
+  await esp('cierre', { gramos: 4000 });
+  assert.ok(!(await anomaliasAbiertas()).find((x) => x.tipo === 'apertura_sin_turno'));
+});
+
+test('lecturas muy juntas no inventan una alarma de temperatura', async () => {
+  // La pendiente se mide por mínimos cuadrados. Si llegan muchas lecturas en
+  // un instante (una reconexión, una ráfaga de reenvíos), el intervalo es casi
+  // cero y la pendiente se dispara. Eso abriría una alarma falsa, que es
+  // exactamente lo contrario de para lo que existe este detector.
+  reiniciarEstado();
+  await pg().query(`update anomalias set resuelta_en = now() where resuelta_en is null`);
+
+  for (let i = 0; i < 30; i++) {
+    await leer({ gramos: 4000, temperatura: 8 + i * 0.5, humedad: 50 });
+  }
+  const falsa = (await anomaliasAbiertas()).find((x) => x.tipo === 'temperatura_subiendo');
+  assert.ok(!falsa, 'no debe abrirse sin un intervalo de tiempo real de por medio');
+});
+
+test('el admin puede cerrar a mano una anomalía revisada', async () => {
+  await pg().query(
+    `insert into anomalias (tipo, severidad, detalle) values ('prueba_manual', 'aviso', 'de prueba')`,
+  );
+  const a = (await anomaliasAbiertas()).find((x) => x.tipo === 'prueba_manual');
+  assert.ok(a);
+  assert.equal((await api('POST', `/admin/anomalias/${a.id}/resolver`, { token: admin.token })).data.ok, true);
+  assert.ok(!(await anomaliasAbiertas()).find((x) => x.tipo === 'prueba_manual'));
+});
+
+test('el modelo avisa cuántas lecturas del histórico son simuladas', async () => {
+  // Un umbral que parece medido y no lo es engaña más que no tenerlo, así que
+  // la API tiene que poder decirlo y la web mostrarlo.
+  const vacio = (await api('GET', '/admin/anomalias/modelo', { token: admin.token })).data;
+  assert.ok(Array.isArray(vacio.umbrales));
+  assert.equal(vacio.simuladas, 0);
+
+  await pg().query(
+    `insert into lecturas (gramos, botellas, temperatura, humedad, puerta_abierta, simulado)
+     values (4000, 11, 5, 60, false, true), (4001, 11, 5, 60, false, true)`,
+  );
+  const con = (await api('GET', '/admin/anomalias/modelo', { token: admin.token })).data;
+  assert.equal(con.simuladas, 2);
+
+  await pg().query('delete from lecturas where simulado');
 });

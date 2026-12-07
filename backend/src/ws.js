@@ -12,6 +12,7 @@ import {
   registrarLectura, registrarApertura, registrarCorte, registrarCierre,
   expirarTurnos, turnoActivo,
 } from './turnos.js';
+import { resolverConteo } from './productos.js';
 
 const eventos = { apertura: registrarApertura, corte: registrarCorte, cierre: registrarCierre };
 
@@ -45,6 +46,14 @@ function avisarWebSiCambio(estado) {
 const botellasValidas = (valor) => Number.isInteger(valor) && valor >= 0 && valor <= 100;
 const numeroOpcional = (valor) => (valor === null || valor === undefined ? null : Number(valor));
 
+// Los gramos pueden venir negativos y se aceptan igual: un cero corrido es
+// justo lo que el autodiagnóstico tiene que poder ver. Descartarlos por
+// "imposibles" sería borrar la evidencia de la falla.
+const gramosOpcional = (valor) => {
+  const n = Number(valor);
+  return Number.isFinite(n) && n > -5000 && n < 50000 ? n : null;
+};
+
 function atenderNodo(socket) {
   nodo = socket;
   console.log('Nodo conectado por WebSocket');
@@ -58,8 +67,9 @@ function atenderNodo(socket) {
     }
     try {
       if (m.t === 'lectura') {
-        if (m.botellas !== null && !botellasValidas(m.botellas)) return;
+        if (m.botellas !== null && m.botellas !== undefined && !botellasValidas(m.botellas)) return;
         const estado = await registrarLectura({
+          gramos: gramosOpcional(m.gramos),
           botellas: m.botellas ?? null,
           temperatura: numeroOpcional(m.temperatura),
           humedad: numeroOpcional(m.humedad),
@@ -68,8 +78,14 @@ function atenderNodo(socket) {
         enviar(socket, { t: 'estado', ...estado });
         avisarWebSiCambio(estado);
       } else if (eventos[m.t]) {
-        if (!botellasValidas(m.botellas)) return;
-        const r = await eventos[m.t](m.botellas);
+        // El conteo del evento se calcula con el peso del producto configurado.
+        // Lo que manda el nodo se usa solo como respaldo si no hay gramos.
+        const { botellas } = await resolverConteo(
+          gramosOpcional(m.gramos),
+          botellasValidas(m.botellas) ? m.botellas : null,
+        );
+        if (!botellasValidas(botellas)) return;
+        const r = await eventos[m.t](botellas);
         enviar(socket, { t: 'ack', de: m.t, ...r });
         avisarWeb(); // cambió la cuenta de botellas
       }

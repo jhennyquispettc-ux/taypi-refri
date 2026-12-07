@@ -8,8 +8,12 @@
     "start": "node src/index.js",
     "dev": "node --watch --env-file=.env src/index.js",
     "test": "node --test --test-concurrency=1 test/*.test.js",
+    "migrar": "node --env-file=.env scripts/migrar.mjs",
+    "simular-historial": "node --env-file=.env scripts/simular-historial.mjs",
     "simular": "node --env-file=.env scripts/simular-esp32.mjs",
-    "simular-ws": "node --env-file=.env scripts/simular-ws.mjs"
+    "simular-ws": "node --env-file=.env scripts/simular-ws.mjs",
+    "entrenar": "node --env-file=.env scripts/entrenar-anomalias.mjs",
+    "demo": "node scripts/servidor-demo.mjs"
   },
   "engines": {
     "node": ">=20"

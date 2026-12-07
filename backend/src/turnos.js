@@ -1,6 +1,8 @@
 // Lógica del refrigerador: turnos (bloqueo), cuentas del día y eventos del ESP32.
 import { query, transaccion } from './db.js';
 import { SEGUNDOS_PARA_ABRIR, GRACIA_SEGUNDOS, ZONA_HORARIA } from './config.js';
+import { resolverConteo } from './productos.js';
+import { revisar, anotarAperturaSinTurno, cerrarAperturaSinTurno } from './anomalias.js';
 
 const HOY = `(now() at time zone '${ZONA_HORARIA}')::date`;
 
@@ -67,12 +69,43 @@ export function pedirTurno(usuario) {
 // ESP32
 // ---------------------------------------------------------------------------
 
-// Lectura cada 1 s: se guarda y se responde si hay turno (para el LED)
-export async function registrarLectura({ botellas, temperatura, humedad, puerta_abierta }) {
+// Si la migración 02 todavía no se ejecutó en Supabase, la columna gramos no
+// existe. El refrigerador no puede quedar inservible por eso: se detecta una
+// sola vez y se sigue guardando como antes.
+let hayColumnaGramos = true;
+
+async function guardarLectura(gramos, botellas, temperatura, humedad, puerta_abierta) {
+  if (hayColumnaGramos) {
+    try {
+      await query(
+        `insert into lecturas (gramos, botellas, temperatura, humedad, puerta_abierta)
+         values ($1, $2, $3, $4, $5)`,
+        [gramos, botellas, temperatura, humedad, puerta_abierta],
+      );
+      return;
+    } catch (e) {
+      if (e.code !== '42703') throw e;   // 42703 = la columna no existe
+      hayColumnaGramos = false;
+      console.warn('Falta ejecutar sql/migracion_02: se guardan las lecturas sin gramos.');
+    }
+  }
   await query(
     `insert into lecturas (botellas, temperatura, humedad, puerta_abierta) values ($1, $2, $3, $4)`,
     [botellas, temperatura, humedad, puerta_abierta],
   );
+}
+
+// Lectura cada 1 s: se guarda y se responde si hay turno (para el LED).
+//
+// El nodo manda los gramos medidos; el conteo lo calcula acá con el peso del
+// producto configurado. Se guarda la medición además de su interpretación:
+// con los gramos se puede recalcular el conteo si cambia el producto, y es el
+// único dato donde se ve una deriva de la balanza.
+export async function registrarLectura({ gramos, botellas, temperatura, humedad, puerta_abierta }) {
+  const medida = Number.isFinite(gramos) ? gramos : null;
+  const { botellas: contadas, producto } = await resolverConteo(medida, botellas);
+  await guardarLectura(medida, contadas, temperatura, humedad, puerta_abierta);
+  await revisar({ gramos: medida, temperatura, humedad, puerta_abierta }, producto);
   await expirarTurnos();
   const t = await turnoActivo();
   return {
@@ -82,8 +115,20 @@ export async function registrarLectura({ botellas, temperatura, humedad, puerta_
   };
 }
 
-// La puerta se abrió: se guarda cuántas botellas había
-export function registrarApertura(botellas) {
+// La puerta se abrió: se guarda cuántas botellas había.
+//
+// Si nadie tenía turno, además se anota como anomalía de seguridad. Se hace
+// fuera de la transacción a propósito: la anomalía es un registro aparte y no
+// debe poder hacer fallar el registro del uso.
+export async function registrarApertura(botellas) {
+  const r = await aperturaEnTransaccion(botellas);
+  if (r.identificado === false && !r.repetido) {
+    await anotarAperturaSinTurno(botellas).catch(() => {});
+  }
+  return r;
+}
+
+function aperturaEnTransaccion(botellas) {
   return transaccion(async (db) => {
     await expirarTurnos(db);
     const t = await turnoActivo(db);
@@ -139,7 +184,14 @@ export function registrarCorte(botellas) {
 }
 
 // La puerta se cerró: se cobra lo que falte y se libera el refrigerador
-export function registrarCierre(botellas) {
+export async function registrarCierre(botellas) {
+  const r = await cierreEnTransaccion(botellas);
+  // La puerta volvió a cerrarse: la apertura sin turno ya no está en curso
+  if (r.identificado === false) await cerrarAperturaSinTurno().catch(() => {});
+  return r;
+}
+
+function cierreEnTransaccion(botellas) {
   return transaccion(async (db) => {
     const t = await turnoActivo(db);
     if (t?.estado !== 'abierto') return { ok: true, ignorado: true }; // reintento repetido
@@ -161,11 +213,15 @@ export function registrarCierre(botellas) {
 // ---------------------------------------------------------------------------
 // Consultas para la web
 // ---------------------------------------------------------------------------
+// to_jsonb(l) ->> 'gramos' en lugar de l.gramos: así la consulta funciona
+// igual si la migración 02 todavía no se ejecutó (devuelve null en vez de
+// fallar por columna inexistente).
 export async function ultimaLectura() {
   const { rows } = await query(
-    `select botellas, temperatura::float, humedad::float, puerta_abierta, creado_en,
+    `select botellas, (to_jsonb(l) ->> 'gramos')::float as gramos,
+            temperatura::float, humedad::float, puerta_abierta, creado_en,
             creado_en > now() - interval '5 seconds' as en_linea
-       from lecturas order by creado_en desc limit 1`,
+       from lecturas l order by creado_en desc limit 1`,
   );
   return rows[0] ?? null;
 }
