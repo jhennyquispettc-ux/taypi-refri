@@ -72,6 +72,7 @@ function Producto({ lectura, activo }) {
   const [editando, setEditando] = useState(null);     // id del producto en edición
   const [peso, setPeso] = useState('');
   const [unidades, setUnidades] = useState('');
+  const [confirmandoTara, setConfirmandoTara] = useState(false);
   const [nuevo, setNuevo] = useState({ nombre: '', peso_unitario: '', tolerancia_g: '30' });
 
   const cargar = useCallback(async () => {
@@ -129,6 +130,18 @@ function Producto({ lectura, activo }) {
       tipo: 'ok',
       texto: `La balanza midió ${g(r.medido_g)} entre ${r.unidades} unidades: `
         + `${r.peso_unitario} g cada una.`,
+    });
+  });
+
+  // Rehacer el cero de la balanza. El backend se niega si hay un turno activo
+  // o si el estante no está vacío, así que acá basta con avisar y confirmar.
+  const tarar = () => accion(async () => {
+    const r = await api('/admin/balanza/tara', { method: 'POST' });
+    setConfirmandoTara(false);
+    setAviso({
+      tipo: r.guardado ? 'ok' : 'alerta',
+      texto: `Cero rehecho: marcaba ${g(r.antes)} y ahora marca ${g(r.ahora)}.`
+        + (r.guardado ? '' : ' No se pudo guardar en la placa: se perderá al reiniciarla.'),
     });
   });
 
@@ -190,6 +203,42 @@ function Producto({ lectura, activo }) {
             Sin producto activo, el conteo lo calcula el ESP32 con el peso de respaldo que tiene
             quemado. Elegí un producto abajo para que la cuenta la haga el servidor.
           </p>
+        )}
+      </div>
+
+      <div className="tarjeta">
+        <h2 className="tarjeta-titulo">El cero de la balanza</h2>
+        <p className="nota">
+          La celda se desvía con el tiempo y con la temperatura. Si con el estante vacío marca
+          algo distinto de cero, ese sobrante se suma a todas las lecturas y termina moviendo
+          los conteos. Tarar vuelve a fijar el cero. No cambia el peso de ningún producto.
+        </p>
+
+        {!confirmandoTara ? (
+          <button
+            type="button" className="btn" disabled={ocupado}
+            onClick={() => setConfirmandoTara(true)}
+          >
+            Hacer tara
+          </button>
+        ) : (
+          <>
+            <Aviso tipo="alerta">
+              Saca todo del estante antes de seguir: lo que haya encima en este momento pasa
+              a valer cero.
+            </Aviso>
+            <div className="filtros">
+              <button type="button" className="btn btn-primario" disabled={ocupado} onClick={tarar}>
+                {ocupado ? 'Tarando…' : 'El estante está vacío, tarar'}
+              </button>
+              <button
+                type="button" className="btn" disabled={ocupado}
+                onClick={() => setConfirmandoTara(false)}
+              >
+                Cancelar
+              </button>
+            </div>
+          </>
         )}
       </div>
 

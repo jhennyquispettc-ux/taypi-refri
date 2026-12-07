@@ -73,6 +73,13 @@ function conectar() {
     if (m.t === 'estado') {
       const led = m.sin_usuario ? 'rojo parpadea' : m.turno ? 'VERDE' : 'rojo';
       console.log(`estado: ${m.estado} | LED ${led}${m.estado === 'pendiente' ? ' | CERRADURA: pulso' : ''}`);
+    } else if (m.t === 'tara') {
+      // El botón de la web. Hace lo mismo que firmware/sensores.py: deja en
+      // cero lo que la balanza mida ahora, que acá es justo la deriva.
+      const antes = gramos();
+      deriva = 0;
+      console.log(`tara: marcaba ${antes} g, el cero vuelve a su sitio`);
+      enviar({ t: 'tara_ok', antes, ahora: gramos(), offset: 0, guardado: true });
     } else {
       console.log(m);
     }

@@ -16,7 +16,8 @@ import { resolverConteo } from './productos.js';
 
 const eventos = { apertura: registrarApertura, corte: registrarCorte, cierre: registrarCierre };
 
-let nodo = null;        // hay un solo refrigerador
+let nodo = null;            // hay un solo refrigerador
+let taraPendiente = null;   // quien está esperando la confirmación de una tara
 const webs = new Set(); // navegadores abiertos
 let firma = null;       // último estado avisado, para no repetir avisos
 
@@ -88,6 +89,11 @@ function atenderNodo(socket) {
         const r = await eventos[m.t](botellas);
         enviar(socket, { t: 'ack', de: m.t, ...r });
         avisarWeb(); // cambió la cuenta de botellas
+      } else if (m.t === 'tara_ok') {
+        // El nodo rehizo su cero. Quien pidió la tara está esperando este
+        // mensaje para poder decir cuánto marcaba antes y cuánto marca ahora.
+        if (taraPendiente) taraPendiente(m);
+        avisarWeb();
       }
     } catch (e) {
       console.error('WebSocket del nodo:', e.message);
@@ -146,4 +152,27 @@ export async function avisarEstado() {
 
 export function nodoConectado() {
   return nodo?.readyState === 1;
+}
+
+// La web pidió rehacer el cero de la balanza. Se le manda la orden al nodo y
+// se espera su confirmación en la misma petición: así la respuesta puede decir
+// cuánto marcaba antes, que es la prueba de que la tara sirvió para algo.
+// Si el nodo no contesta, la promesa falla y la web lo dice; no se simula un
+// éxito, porque el cero es justo lo que no se puede dar por supuesto.
+export function pedirTara(esperaMs = 8000) {
+  if (!nodoConectado()) return Promise.reject(new Error('El nodo no está conectado'));
+  if (taraPendiente) return Promise.reject(new Error('Ya hay una tara en curso'));
+  return new Promise((resolve, reject) => {
+    const vencimiento = setTimeout(() => {
+      taraPendiente = null;
+      reject(new Error('El nodo recibió la orden pero no confirmó la tara'));
+    }, esperaMs);
+    vencimiento.unref?.();   // que un temporizador no deje el proceso vivo
+    taraPendiente = (mensaje) => {
+      clearTimeout(vencimiento);
+      taraPendiente = null;
+      resolve(mensaje);
+    };
+    enviar(nodo, { t: 'tara' });
+  });
 }

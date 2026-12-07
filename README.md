@@ -27,8 +27,13 @@ La separación es deliberada:
 
 | Qué | Dónde vive | Por qué |
 |---|---|---|
-| `OFFSET`, `ESCALA` | en el ESP32 | es física de esa celda de carga |
+| `ESCALA` | en el ESP32 | es la pendiente de la celda y no se corre sola |
+| `OFFSET`, el cero | en el ESP32, pero se rehace desde la web | la celda deriva, y hay que poder corregirla sin Thonny |
 | Peso unitario del producto | en la base de datos | es regla de negocio y cambia |
+
+El cero merece su propia explicación. Una celda de carga se desvía con el tiempo y con la temperatura: con el estante vacío puede marcar 80 g hoy y 100 g dentro de un rato, y ese sobrante se suma a todas las lecturas hasta mover los conteos. Corregirlo era abrir Thonny y editar `config.py`. Ahora está el botón **Equipo → El cero de la balanza → Hacer tara**: viaja por el mismo WebSocket que ya le avisa del turno al nodo, el nodo guarda el cero nuevo en `calibracion.json` para que sobreviva a un reinicio, y responde cuánto marcaba antes.
+
+Eso cierra un bucle que estaba abierto a la mitad: el autodiagnóstico ya avisaba de la deriva —`peso_fuera_de_multiplo` nombra «el cero se corrió» como una de sus tres causas posibles—, pero la cura vivía en otro programa. Ahora el aviso y el botón están en la misma pantalla.
 
 Además se guarda la **medición** (`lecturas.gramos`) y no solo su interpretación. Con los gramos se puede recalcular el conteo si cambia el producto; con el conteo guardado bajo un peso equivocado, el dato se perdió para siempre. Y una deriva de la balanza solo se ve en los gramos: el redondeo al entero la esconde.
 

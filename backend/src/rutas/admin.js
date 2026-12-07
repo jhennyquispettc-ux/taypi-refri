@@ -8,6 +8,7 @@ import {
   productoActivo,
 } from '../productos.js';
 import { listarAnomalias, resumenAnomalias, estadoModelo } from '../anomalias.js';
+import { pedirTara, nodoConectado } from '../ws.js';
 
 const router = Router();
 router.use(autenticar, soloAdmin);
@@ -90,6 +91,62 @@ router.post('/liberar', async (req, res) => {
       where estado in ('pendiente', 'abierto') returning id`,
   );
   res.json({ ok: rows.length > 0 });
+});
+
+// ---------------------------------------------------------------------------
+// El cero de la balanza
+//
+// La celda deriva: con el estante vacío puede marcar 80 g hoy y 100 g dentro
+// de un rato, y ese sobrante se arrastra a todos los conteos. Es justo lo que
+// el autodiagnóstico levanta como `peso_fuera_de_multiplo`, así que el aviso y
+// la cura tienen que estar a un clic de distancia.
+//
+// Rehacer el cero era abrir Thonny y editar firmware/config.py. Ahora es este
+// botón. La ESCALA no se toca desde acá: es la pendiente de la celda, no se
+// corre sola, y tocarla a ciegas rompe la proporción de todas las medidas.
+// ---------------------------------------------------------------------------
+
+// Un estante lleno son más de 8000 g. Por encima de esto no se está corrigiendo
+// una deriva: se está por borrar el stock, y eso no se hace por accidente.
+const MAXIMO_PARA_TARAR_G = 2000;
+
+// POST /api/admin/balanza/tara
+router.post('/balanza/tara', async (req, res) => {
+  if (!nodoConectado()) {
+    return res.status(409).json({ error: 'El nodo no está conectado: no hay a quién darle la orden' });
+  }
+
+  await expirarTurnos();
+  if (await turnoActivo()) {
+    return res.status(409).json({
+      error: 'Hay un turno activo. Espera a que se cierre la puerta y vuelve a intentarlo.',
+    });
+  }
+
+  const lectura = await ultimaLectura();
+  if (!lectura?.en_linea) {
+    return res.status(409).json({ error: 'El nodo no está enviando lecturas en este momento' });
+  }
+  if (Number.isFinite(lectura.gramos) && Math.abs(lectura.gramos) > MAXIMO_PARA_TARAR_G) {
+    return res.status(409).json({
+      error: `La balanza mide ${lectura.gramos.toFixed(1)} g. Tarar es declarar que eso vale cero, `
+        + 'así que el estante tiene que estar vacío.',
+    });
+  }
+
+  try {
+    const r = await pedirTara();
+    res.json({
+      ok: true,
+      antes: Number.isFinite(r.antes) ? r.antes : null,
+      ahora: Number.isFinite(r.ahora) ? r.ahora : null,
+      // Si no se pudo escribir el archivo, el cero nuevo vale hasta el próximo
+      // reinicio de la placa. Se avisa en vez de callarlo.
+      guardado: r.guardado !== false,
+    });
+  } catch (e) {
+    res.status(504).json({ error: e.message });
+  }
 });
 
 // ---------------------------------------------------------------------------

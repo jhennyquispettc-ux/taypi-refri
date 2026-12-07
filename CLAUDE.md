@@ -21,7 +21,10 @@ Producto mínimo de un proyecto académico de IoT. En el README están la puesta
 
 **El nodo mide, el servidor interpreta** (migración 02)
 - El ESP32 envía **gramos**; el conteo de unidades lo calcula el backend con el peso del producto activo de la tabla `productos`. El `botellas` que manda el nodo es solo respaldo, por si no hay producto activo.
-- `OFFSET` y `ESCALA` se quedan en la placa (física de la celda). `PESO_BOTELLA` quedó como respaldo.
+- `ESCALA` se queda en la placa: es la pendiente de la celda, no se corre sola. `PESO_BOTELLA` quedó como respaldo.
+- **El cero (`OFFSET`) sí se rehace desde la web.** La celda deriva —con el estante vacío puede marcar 80 g y al rato 100—, y ese sobrante se arrastra a todos los conteos. El botón «Hacer tara» de Equipo manda `{t:'tara'}` al nodo por el mismo WebSocket que ya le avisa del turno; el nodo mide, guarda el cero nuevo en `calibracion.json` (que manda sobre `config.py` y sobrevive a un reinicio) y responde `tara_ok` con cuánto marcaba antes. El backend espera esa respuesta: no dice que el cero se rehizo si nadie lo rehizo.
+- La tara tiene dos cerrojos en el backend: no se manda **con un turno activo** (alguien podría tener la puerta abierta) ni **con más de 2000 g en la balanza** (eso no es deriva, es un estante lleno, y tarar ahí borra el stock).
+- El detector y la cura quedaron a un clic: `peso_fuera_de_multiplo` nombra «el cero se corrió» como una de sus tres causas, y el botón que lo corrige está en la misma pantalla.
 - Se guarda `lecturas.gramos` además del conteo: con los gramos se recalcula si cambia el producto, y una deriva de la balanza solo se ve ahí (el redondeo al entero la esconde).
 - Un solo producto activo a la vez, garantizado por el índice `productos_un_activo`.
 - Todo es aditivo y tolerante: si la migración 02 no se ejecutó, el sistema funciona como antes.

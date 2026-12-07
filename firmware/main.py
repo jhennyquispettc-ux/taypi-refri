@@ -78,6 +78,22 @@ def aplicar_estado(m):
         cerradura.pulsos = 0
 
 
+def hacer_tara():
+    """La web pidió rehacer el cero de la balanza.
+
+    Que el estante esté vacío lo comprueba el backend antes de mandar la orden:
+    acá no hay forma de saberlo, porque "vacío" es justo lo que se está por
+    definir. Tarda un par de segundos (20 lecturas del HX711) y eso frena el
+    bucle; se acepta porque el backend no manda la orden con un turno activo,
+    así que no hay nadie esperando que se abra la puerta.
+    """
+    antes, offset, guardado = balanza.tarar()
+    ahora = balanza.gramos(10)
+    print("Tara: marcaba %.1f g, ahora %.1f g (offset %.4f)" % (antes, ahora, offset))
+    nodo.enviar({"t": "tara_ok", "antes": antes, "ahora": ahora,
+                 "offset": offset, "guardado": guardado})
+
+
 def procesar_entrantes():
     """Mensajes del backend. Llega el estado del turno y la confirmación de eventos."""
     for _ in range(5):     # como mucho 5 por vuelta, para no bloquear el bucle
@@ -86,6 +102,8 @@ def procesar_entrantes():
             return
         if m.get("t") == "estado":
             aplicar_estado(m)
+        elif m.get("t") == "tara":
+            hacer_tara()
         elif m.get("t") == "ack" and pendientes and m.get("de") == pendientes[0][0]:
             print("<-", m)
             if m.get("de") == "cierre" and m.get("identificado") and m.get("sacadas", 0) > 0:

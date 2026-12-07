@@ -241,6 +241,16 @@ test('el ayudante de pesado saca el peso unitario de la propia balanza', async (
   })).status, 400);
 });
 
+test('la tara no se manda si el nodo no está por WebSocket', async () => {
+  // Las pruebas hablan por HTTP, así que no hay nodo en el canal WebSocket.
+  // La orden no se manda a ciegas: sin nodo no hay a quién dársela, y decirle
+  // a quien administra que el cero se rehízo sin que nadie lo haya rehecho es
+  // peor que no tener el botón.
+  const r = await api('POST', '/admin/balanza/tara', { token: admin.token });
+  assert.equal(r.status, 409);
+  assert.match(r.data.error, /no está conectado/);
+});
+
 test('el autodiagnóstico ve que el peso no es múltiplo del producto', async () => {
   // Umbrales chicos para no necesitar 20 lecturas en la prueba
   await pg().query(

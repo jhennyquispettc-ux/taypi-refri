@@ -1,5 +1,6 @@
 # Sensores y LEDs del refrigerador
 from machine import Pin
+import json
 import time
 import dht
 import config
@@ -16,14 +17,60 @@ class Balanza:
 
     PESO_BOTELLA se conserva solo como respaldo, para los casos en que el
     backend no tenga producto activo todavía.
+
+    EL CERO Y LA ESCALA NO SON LO MISMO.
+    La ESCALA es la pendiente de la celda: cuántas cuentas del HX711 vale un
+    gramo. No se corre sola, así que sigue quemada en config.py.
+    El OFFSET es el cero, y sí se corre: con la temperatura, con el tiempo y
+    si alguien mueve la celda. Por eso `tarar()` lo rehace y lo guarda en
+    ARCHIVO, que manda sobre config.py. Corregir una deriva deja de exigir
+    Thonny: se hace desde la web, que es donde se nota el problema.
     """
+
+    ARCHIVO = 'calibracion.json'
 
     def __init__(self):
         self.hx = HX711(config.PIN_HX711_DT, config.PIN_HX711_SCK)
-        # Calibración fija: puede reiniciar con botellas encima sin hacer tara.
-        # Esto sí se queda acá: es física de esta celda, no del negocio.
+        # Calibración fija de fábrica: puede reiniciar con botellas encima sin
+        # hacer tara. Es física de esta celda, no del negocio.
         self.hx.offset = config.OFFSET
         self.hx.escala = config.ESCALA
+        self._cargar_cero()
+
+    def _cargar_cero(self):
+        """El cero guardado manda sobre config.py. Si no hay archivo, no pasa nada.
+
+        Se lee una sola vez, al arrancar: así la placa se reinicia sola (el WDT,
+        un corte de luz) sin perder la última tara.
+        """
+        try:
+            with open(self.ARCHIVO) as f:
+                guardado = json.load(f)
+        except Exception:
+            return
+        offset = guardado.get('offset')
+        if isinstance(offset, (int, float)):
+            self.hx.offset = offset
+            print("Cero leído de %s: %.4f" % (self.ARCHIVO, offset))
+
+    def tarar(self, n=20):
+        """Rehace el cero y lo guarda. Devuelve (gramos_antes, offset, guardado).
+
+        Quien llama tiene que haberse asegurado de que el estante está vacío:
+        esto fija en 0 lo que haya encima en este momento. De eso se encarga el
+        backend, que no manda la orden si la balanza mide de más.
+        """
+        antes = self.gramos(10)
+        self.hx.tara(n)
+        try:
+            with open(self.ARCHIVO, 'w') as f:
+                json.dump({'offset': self.hx.offset}, f)
+        except Exception as e:
+            # El cero nuevo ya está en memoria y sirve hasta el próximo
+            # reinicio; lo que falló es que sobreviva a uno. Hay que decirlo.
+            print("No se pudo guardar el cero:", e)
+            return antes, self.hx.offset, False
+        return antes, self.hx.offset, True
 
     def gramos(self, n=5):
         return self.hx.gramos(n)
