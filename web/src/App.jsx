@@ -11,6 +11,7 @@ import Abrir from './pages/Abrir.jsx';
 
 const Dashboard = lazy(() => import('./pages/admin/Dashboard.jsx'));
 const Cuentas = lazy(() => import('./pages/admin/Cuentas.jsx'));
+const Configuracion = lazy(() => import('./pages/admin/Configuracion.jsx'));
 
 function Admin({ children }) {
   return (
@@ -29,6 +30,7 @@ export default function App() {
         <Route path="abrir" element={<Abrir />} />
         <Route path="admin" element={<Admin><Dashboard /></Admin>} />
         <Route path="admin/cuentas" element={<Admin><Cuentas /></Admin>} />
+        <Route path="admin/configuracion" element={<Admin><Configuracion /></Admin>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

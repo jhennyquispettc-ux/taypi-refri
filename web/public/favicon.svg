@@ -1,1 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="6" y="2" width="20" height="28" rx="4" fill="#0f2742"/><line x1="6" y1="13" x2="26" y2="13" stroke="#4ea72e" stroke-width="2"/><rect x="9" y="6" width="2" height="4" rx="1" fill="#4ea72e"/><rect x="9" y="16" width="2" height="6" rx="1" fill="#4ea72e"/></svg>
+<!-- Refrigerador de Taypi Uta, con los colores de la marca: granate arriba,
+     terracota abajo, la línea de la puerta en ocre y las manijas en arena.
+     Recto, sin esquinas redondeadas, como las diapositivas. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect x="6" y="2" width="20" height="11" fill="#8E2F26"/>
+  <rect x="6" y="13" width="20" height="17" fill="#C0532B"/>
+  <rect x="6" y="12" width="20" height="2" fill="#E9B33C"/>
+  <rect x="9" y="5" width="2" height="5" fill="#F4E6CE"/>
+  <rect x="9" y="16" width="2" height="7" fill="#F4E6CE"/>
+</svg>

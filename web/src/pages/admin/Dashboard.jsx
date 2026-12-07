@@ -28,7 +28,7 @@ export default function Dashboard() {
   return (
     <div className="pila">
       <div className="titulo-con-accion">
-        <h1 className="titulo-pagina">Dashboard</h1>
+        <h1 className="titulo-pagina">Panel</h1>
         <Link to="/admin/cuentas" className="btn btn-chico">Ver cuentas</Link>
       </div>
 

@@ -5,6 +5,7 @@ import { GoogleLogin } from '@react-oauth/google';
 import { useAuth } from '../hooks/useAuth.jsx';
 import { api } from '../lib/api.js';
 import { Aviso, Cargando } from '../components/Comunes.jsx';
+import { Aguayo } from '../components/Layout.jsx';
 
 export default function Login() {
   const { usuario, entrar, aviso } = useAuth();
@@ -37,6 +38,7 @@ export default function Login() {
   return (
     <main className="centrado">
       <section className="tarjeta tarjeta-login">
+        <Aguayo />
         <img src="/favicon.svg" alt="" width="56" height="56" />
         <h1>Taypi Refri</h1>
         <p>

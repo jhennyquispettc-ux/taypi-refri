@@ -25,7 +25,7 @@ const sombraPuerta = {
 
 ChartJS.register(LinearScale, PointElement, LineElement, Tooltip, Legend, Filler, sombraPuerta);
 
-// Lee un color de las variables CSS (cambian con el modo claro/oscuro)
+// Lee un color de las variables CSS, para que las gráficas usen la paleta de la marca
 function color(nombre) {
   return getComputedStyle(document.documentElement).getPropertyValue(nombre).trim();
 }

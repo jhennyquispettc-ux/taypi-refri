@@ -22,7 +22,7 @@ export default function Inicio() {
       </section>
 
       {esAdmin && (
-        <Link to="/admin" className="enlace-admin">Ir al dashboard de administración →</Link>
+        <Link to="/admin" className="enlace-admin">Ir al panel de administración →</Link>
       )}
 
       {aviso && <Aviso tipo={aviso.tipo} alCerrar={cerrarAviso}>{aviso.texto}</Aviso>}
